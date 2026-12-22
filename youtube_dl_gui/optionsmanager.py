@@ -10,7 +10,16 @@ from typing import Any
 
 from .formats import AUDIO_FORMATS, FORMATS, OUTPUT_FORMATS, VIDEO_FORMATS
 from .presets import BEST, PRESETS, migrate_format
-from .utils import YTDLP_BIN, check_path, decode_tuple, encode_tuple, get_default_lang
+from .utils import (
+    THEME_DARK,
+    THEME_LIGHT,
+    THEME_SYSTEM,
+    YTDLP_BIN,
+    check_path,
+    decode_tuple,
+    encode_tuple,
+    get_default_lang,
+)
 
 
 class OptionsManager:
@@ -46,7 +55,7 @@ class OptionsManager:
     MIN_FRAME_SIZE = 100
 
     # Increase it when the meaning of an option changes, see _migrate()
-    SCHEMA_VERSION = 2
+    SCHEMA_VERSION = 3
 
     def __init__(self, config_path: str):
         self.config_path: str = config_path
@@ -258,6 +267,8 @@ class OptionsManager:
                 video_format, audio_format and to_audio are only used
                 by the custom preset.
 
+            theme (str): "system", "light" or "dark". See the darktheme module.
+
             ffmpeg_path (str): Path of the ffmpeg binary, or its directory. When
                 it's empty yt-dlg looks for FFmpeg, see ffmpegmanager.find_ffmpeg().
 
@@ -280,7 +291,7 @@ class OptionsManager:
             "audio_format": "",
             "audio_quality": "5",
             "restrict_filenames": False,
-            "dark_mode": False,
+            "theme": THEME_SYSTEM,
             "output_format": "1",
             "output_template": str(Path("%(uploader)s") / Path("%(title)s.%(ext)s")),
             "playlist_start": 1,
@@ -391,6 +402,14 @@ class OptionsManager:
             settings.pop("opts_win_size", None)
 
             version = 2
+
+        if version < 3:
+            # The old option was only a check box for the dark theme
+            dark_mode = settings.pop("dark_mode", False)
+            settings.setdefault(
+                "theme", THEME_DARK if dark_mode is True else THEME_SYSTEM
+            )
+            version = 3
 
         # Don't change the version of a newer yt-dlg
         settings["schema_version"] = version
@@ -509,6 +528,7 @@ class OptionsManager:
             "subs_lang": VALID_SUB_LANGUAGE,
             "selected_format": FORMATS.keys(),
             "preset": PRESETS.keys(),
+            "theme": (THEME_SYSTEM, THEME_LIGHT, THEME_DARK),
         }
 
         # Drop only the invalid items of these lists

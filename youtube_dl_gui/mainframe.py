@@ -16,6 +16,7 @@ from .darktheme import dark_mode
 from .events import (
     Component,
     Event,
+    PreviewLoaded,
     QueueFinished,
     QueueStopping,
     RequirementsChecked,
@@ -50,6 +51,7 @@ from .panels import (
 from .presets import needs_ffmpeg
 from .utils import (
     IS_WINDOWS,
+    THEME_DARK,
     build_command,
     get_icon_file,
     get_time,
@@ -97,7 +99,7 @@ class MainFrame(wx.Frame):
         self.controller = QueueController(opt_manager, log_manager)
         self.app_icon: wx.Icon | None = None
 
-        self._dark_mode: bool = opt_manager.options["dark_mode"]
+        self._dark_mode: bool = opt_manager.options["theme"] == THEME_DARK
         # Ask for the FFmpeg download only once in this session
         self._ffmpeg_asked = False
         # Replaces the summary of the queue until the next change
@@ -113,7 +115,7 @@ class MainFrame(wx.Frame):
             self.SetIcon(self.app_icon)
 
         self._panel = wx.Panel(self)
-        self.add_panel = AddPanel(self._panel, self._dark_mode)
+        self.add_panel = AddPanel(self._panel, self._load_preview, self._dark_mode)
         self.info_bar = wx.InfoBar(self._panel)
         self.queue_panel = QueuePanel(
             self._panel, self.controller.downloads, self._dark_mode
@@ -201,6 +203,14 @@ class MainFrame(wx.Frame):
         self.add_panel.set_preset(options["preset"])
 
     # Add panel
+
+    def _load_preview(self, url: str) -> bool:
+        """Load the preview of the url or cancel the current one if it's empty."""
+        if url:
+            return self.controller.request_preview(url)
+
+        self.controller.cancel_preview()
+        return False
 
     def _on_preset(self, _event: wx.CommandEvent) -> None:
         self.opt_manager.options["preset"] = self.add_panel.get_preset()
@@ -556,6 +566,7 @@ class MainFrame(wx.Frame):
 
     def _start_update(self, start: Callable[[], bool]) -> None:
         if start():
+            self.add_panel.on_update_started()
             self._dismiss_notice()
             self._update_actions()
         else:
@@ -576,12 +587,20 @@ class MainFrame(wx.Frame):
                 self.controller.check_requirements()
 
     def _on_backend_event(self, event: Event) -> None:
+        if isinstance(event, PreviewLoaded):
+            self.add_panel.show_preview(event.preview)
+            return
+
         if not isinstance(event, RequirementsChecked):
             # The next message is visible until something else happens
             self._message_timer.Stop()
 
         if isinstance(event, RequirementsChecked):
             self._show_requirements(event)
+
+            if event.has_backend:
+                # The link can be older than the CLI Backend
+                self.add_panel.schedule_preview()
         elif isinstance(event, QueueStopping):
             self._message = _("Stopping downloads")
         elif isinstance(event, QueueFinished):
@@ -839,6 +858,7 @@ class MainFrame(wx.Frame):
     def close(self) -> None:
         """Stop the threads, save the options and close the window."""
         self._message_timer.Stop()
+        self.add_panel.stop()
         self.controller.close()
 
         try:

@@ -37,6 +37,7 @@ BACKEND_MODULES = (
     "optionsmanager",
     "parsers",
     "presets",
+    "preview",
     "updatemanager",
     "utils",
 )

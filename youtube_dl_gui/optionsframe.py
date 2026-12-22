@@ -7,15 +7,15 @@ from typing import TYPE_CHECKING, Any, Callable
 import wx
 import wx.adv
 
-from .darktheme import dark_mode
+from .darktheme import can_change_theme, dark_mode
 from .events import RequirementsChecked
 from .ffmpegmanager import FFMPEG_BIN, get_install_size
 from .flagart import catalog
 from .formats import AUDIO_FORMATS, OUTPUT_FORMATS
-from .labels import get_preset_labels
+from .labels import get_preset_labels, get_theme_labels
 from .panels import EXTRA, LARGE, MEDIUM, SMALL, show_menu_below
 from .parsers import preview_filename
-from .utils import IS_WINDOWS, YOUTUBEDL_BIN, YTDLP_BIN, open_file
+from .utils import IS_WINDOWS, THEME_DARK, YOUTUBEDL_BIN, YTDLP_BIN, open_file
 from .widgets import MessageDialog
 
 if TYPE_CHECKING:
@@ -200,8 +200,9 @@ class GeneralPage(Page):
 
         self.add_section(_("Appearance"))
         self.add_row(_("Language"), self._create_language(languages))
-        if IS_WINDOWS:
-            self.add_check("dark_mode", _("Dark theme"))
+        self.theme = self.create_choice("theme", get_theme_labels())
+        self.theme.Enable(can_change_theme())
+        self.add_row(_("Theme"), self.theme)
         self.add_note(_("These changes take effect after a restart"))
 
         self.add_section(_("Confirmations"))
@@ -612,7 +613,7 @@ class PreferencesDialog(wx.Dialog):
         )
         self.SetSizer(sizer)
         self._set_min_size()
-        dark_mode(self, opt_manager.options["dark_mode"])
+        dark_mode(self, opt_manager.options["theme"] == THEME_DARK)
         self.CentreOnParent()
 
     def _set_min_size(self) -> None:
@@ -655,7 +656,7 @@ class PreferencesDialog(wx.Dialog):
             self,
             message,
             _("Restore defaults"),
-            self.opt_manager.options["dark_mode"],
+            self.opt_manager.options["theme"] == THEME_DARK,
         ) as dialog:
             if dialog.ShowModal() == wx.ID_YES:
                 self.reset_page(self.pages[self.book.GetSelection()])

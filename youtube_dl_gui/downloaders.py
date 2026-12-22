@@ -156,6 +156,31 @@ class PipeReader(Thread):
         super().join(timeout)
 
 
+def kill_process(proc: subprocess.Popen) -> None:
+    """Kill the process and its children (e.g. ffmpeg)."""
+    if IS_WINDOWS:
+        # os.killpg is not available on Windows. Popen.kill is not enough,
+        # the standalone binaries run the real process as a child
+        # See: https://bugs.python.org/issue5115
+        with contextlib.suppress(OSError, subprocess.SubprocessError):
+            subprocess.run(
+                ["taskkill", "/F", "/T", "/PID", str(proc.pid)],
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                timeout=10,
+            )
+
+        if proc.poll() is None:
+            with contextlib.suppress(OSError):
+                proc.kill()
+    else:
+        # macOS raises PermissionError if the process has just finished
+        with contextlib.suppress(ProcessLookupError, PermissionError):
+            os.killpg(proc.pid, signal.SIGKILL)  # type: ignore
+
+
 class YoutubeDLDownloader:
     """Python class for downloading videos using youtube-dl & subprocess.
 
@@ -364,32 +389,7 @@ class YoutubeDLDownloader:
 
         # NOTE Do not close the pipes here. close() blocks while another
         # thread is reading from the pipe i.e. until the process ends
-        self._kill_process(proc)
-
-    @staticmethod
-    def _kill_process(proc: subprocess.Popen) -> None:
-        """Kill the process and its children (e.g. ffmpeg)."""
-        if IS_WINDOWS:
-            # os.killpg is not available on Windows. Popen.kill is not enough,
-            # the standalone binaries run the real process as a child
-            # See: https://bugs.python.org/issue5115
-            with contextlib.suppress(OSError, subprocess.SubprocessError):
-                subprocess.run(
-                    ["taskkill", "/F", "/T", "/PID", str(proc.pid)],
-                    stdin=subprocess.DEVNULL,
-                    stdout=subprocess.DEVNULL,
-                    stderr=subprocess.DEVNULL,
-                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-                    timeout=10,
-                )
-
-            if proc.poll() is None:
-                with contextlib.suppress(OSError):
-                    proc.kill()
-        else:
-            # macOS raises PermissionError if the process has just finished
-            with contextlib.suppress(ProcessLookupError, PermissionError):
-                os.killpg(proc.pid, signal.SIGKILL)  # type: ignore
+        kill_process(proc)
 
     def close(self) -> None:
         """Destructor like function for the object."""

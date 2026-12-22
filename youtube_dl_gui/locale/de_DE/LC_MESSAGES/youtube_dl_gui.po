@@ -1153,3 +1153,39 @@ msgstr "Warteschlange starten"
 #: youtube_dl_gui/updatemanager.py
 msgid "The latest release does not have {0}"
 msgstr "Die neueste Version enthält {0} nicht"
+
+#: youtube_dl_gui/labels.py
+msgid "System"
+msgstr "System"
+
+#: youtube_dl_gui/labels.py
+msgid "Light"
+msgstr "Hell"
+
+#: youtube_dl_gui/labels.py
+msgid "Dark"
+msgstr "Dunkel"
+
+#: youtube_dl_gui/labels.py
+msgid "Video for Android"
+msgstr "Video für Android"
+
+#: youtube_dl_gui/labels.py
+msgid "Video for computer (1080p)"
+msgstr "Video für Computer (1080p)"
+
+#: youtube_dl_gui/optionsframe.py
+msgid "Theme"
+msgstr "Design"
+
+#: youtube_dl_gui/panels.py
+msgid "Open in the browser"
+msgstr "Im Browser öffnen"
+
+#: youtube_dl_gui/panels.py
+msgid "Remove this link"
+msgstr "Diesen Link entfernen"
+
+#: youtube_dl_gui/panels.py
+msgid "Loading preview..."
+msgstr "Vorschau wird geladen..."

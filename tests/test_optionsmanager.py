@@ -56,7 +56,8 @@ class TestLoadFromFile(unittest.TestCase):
             "retries": "many",
             "workers_number": 0,
             "audio_quality": "42",
-            "dark_mode": "yes",
+            "ignore_config": "yes",
+            "theme": "blue",
             "save_path": None,
             "save_path_dirs": "/tmp",
             "selected_format": "removed",
@@ -76,13 +77,13 @@ class TestLoadFromFile(unittest.TestCase):
     def test_round_trip(self):
         opt_mng = OptionsManager(self.config_path)
         opt_mng.options.update(
-            {"main_win_size": (900, 600), "dark_mode": True, "password": "secret"}
+            {"main_win_size": (900, 600), "theme": "dark", "password": "secret"}
         )
         opt_mng.save_to_file()
 
         options = OptionsManager(self.config_path).options
         self.assertEqual(
-            options, {**self.defaults, "main_win_size": (900, 600), "dark_mode": True}
+            options, {**self.defaults, "main_win_size": (900, 600), "theme": "dark"}
         )
 
     def test_migration(self):
@@ -113,7 +114,7 @@ class TestLoadFromFile(unittest.TestCase):
         options = self.load(settings)
         expected = {
             **self.defaults,
-            "schema_version": 2,
+            "schema_version": 3,
             "preset": "mp3",
             "selected_format": "mp3",
             "proxy": "http://localhost",
@@ -125,9 +126,38 @@ class TestLoadFromFile(unittest.TestCase):
         # The migrated file is not migrated again
         OptionsManager(self.config_path).save_to_file()
         saved = json.loads(self.settings.read_text(encoding="utf-8"))
-        self.assertEqual(saved["schema_version"], 2)
+        self.assertEqual(saved["schema_version"], 3)
         self.assertEqual(saved["from_a_fork"], {"a": [1]})
         self.assertEqual(OptionsManager(self.config_path).options, expected)
+
+    def test_theme_migration(self):
+        """The version 2 only had a check box for the dark theme."""
+        for dark_mode, theme in ((True, "dark"), (False, "system"), ("x", "system")):
+            options = self.load(
+                {
+                    "schema_version": 2,
+                    "dark_mode": dark_mode,
+                    "main_win_size": "900/700",
+                }
+            )
+            self.assertEqual(options["theme"], theme)
+            self.assertNotIn("dark_mode", options)
+            self.assertEqual(options["main_win_size"], (900, 700))
+
+        self.assertEqual(self.load({"retries": 3})["theme"], "system")
+        self.assertEqual(self.load({"dark_mode": True})["theme"], "dark")
+
+    def test_theme_is_saved(self):
+        for theme in ("light", "dark", "system"):
+            manager = OptionsManager(self.config_path)
+            manager.options["theme"] = theme
+            manager.save_to_file()
+            self.assertEqual(OptionsManager(self.config_path).options["theme"], theme)
+
+    def test_new_presets_are_valid(self):
+        for preset in ("android_video", "desktop_1080p"):
+            options = self.load({"schema_version": 3, "preset": preset})
+            self.assertEqual(options["preset"], preset)
 
     def test_current_version_is_not_migrated(self):
         options = self.load(

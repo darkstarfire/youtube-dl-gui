@@ -27,6 +27,9 @@ YTDLP_BIN: str = "yt-dlp"
 if IS_WINDOWS:
     YTDLP_BIN += ".exe"
 
+# Values of the theme option
+THEME_SYSTEM, THEME_LIGHT, THEME_DARK = "system", "light", "dark"
+
 FILESIZE_METRICS = ["B", "KiB", "MiB", "GiB", "TiB", "PiB", "EiB", "ZiB", "YiB"]
 
 KILO_SIZE = 1024.0

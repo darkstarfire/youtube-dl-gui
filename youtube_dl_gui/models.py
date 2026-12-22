@@ -5,7 +5,7 @@ This module does not depend on wx and does not have any text for the user.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import Enum
 from functools import wraps
 from pathlib import Path
@@ -67,6 +67,31 @@ class DownloadResult(Enum):
     WARNING = "warning"
     ALREADY_DOWNLOADED = "already_downloaded"
     FILESIZE_ABORT = "filesize_abort"
+
+
+@dataclass(frozen=True)
+class Preview:
+    """Information of a link before downloading it.
+
+    Attributes:
+        duration: Seconds or None.
+
+        playlist_count: Number of videos or None.
+
+        thumbnail: Path of a temporary image or None.
+
+    """
+
+    url: str
+    title: str
+    uploader: str = ""
+    duration: int | None = None
+    is_playlist: bool = False
+    playlist_count: int | None = None
+    thumbnail: Path | None = None
+
+    def with_thumbnail(self, thumbnail: Path) -> Preview:
+        return replace(self, thumbnail=thumbnail)
 
 
 @dataclass(frozen=True)

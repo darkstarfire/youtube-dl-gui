@@ -1166,3 +1166,39 @@ msgstr "veja a lista completa no arquivo AUTHORS."
 #: youtube_dl_gui/updatemanager.py
 msgid "The latest release does not have {0}"
 msgstr "A versão mais recente não contém {0}"
+
+#: youtube_dl_gui/labels.py
+msgid "System"
+msgstr "Sistema"
+
+#: youtube_dl_gui/labels.py
+msgid "Light"
+msgstr "Claro"
+
+#: youtube_dl_gui/labels.py
+msgid "Dark"
+msgstr "Escuro"
+
+#: youtube_dl_gui/labels.py
+msgid "Video for Android"
+msgstr "Vídeo para Android"
+
+#: youtube_dl_gui/labels.py
+msgid "Video for computer (1080p)"
+msgstr "Vídeo para computador (1080p)"
+
+#: youtube_dl_gui/optionsframe.py
+msgid "Theme"
+msgstr "Tema"
+
+#: youtube_dl_gui/panels.py
+msgid "Open in the browser"
+msgstr "Abrir no navegador"
+
+#: youtube_dl_gui/panels.py
+msgid "Remove this link"
+msgstr "Remover este link"
+
+#: youtube_dl_gui/panels.py
+msgid "Loading preview..."
+msgstr "Carregando prévia..."

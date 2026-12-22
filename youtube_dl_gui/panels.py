@@ -6,6 +6,7 @@ the main window decides what to do.
 """
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Callable, Iterable
 
 import wx
@@ -15,6 +16,7 @@ from .icons import get_icon
 from .labels import (
     get_eta,
     get_preset_labels,
+    get_preview_detail,
     get_result_labels,
     get_speed,
     get_state_label,
@@ -22,7 +24,8 @@ from .labels import (
     get_title,
     translate,
 )
-from .models import DownloadItem, DownloadList, DownloadState
+from .models import DownloadItem, DownloadList, DownloadState, Preview
+from .preview import is_url
 from .widgets import ExtComboBox
 
 _: Callable[[str], str] = wx.GetTranslation
@@ -51,15 +54,125 @@ class UrlDropTarget(wx.TextDropTarget):
         return True
 
 
+def load_thumbnail(path: Path, size: tuple[int, int]) -> wx.BitmapBundle | None:
+    """Return the image centered in the given size, keeping its aspect ratio."""
+    # Don't show a dialog if wx does not support the image
+    no_log = wx.LogNull()
+    image = wx.Image(str(path))
+    del no_log
+
+    if not image.IsOk():
+        return None
+
+    if not image.HasAlpha():
+        image.InitAlpha()  # Transparent borders
+
+    bitmaps = []
+
+    # The second one is for the HiDPI screens
+    for scale in (1, 2):
+        box = wx.Size(size[0] * scale, size[1] * scale)
+        ratio = min(box.width / image.GetWidth(), box.height / image.GetHeight())
+        width = max(round(image.GetWidth() * ratio), 1)
+        height = max(round(image.GetHeight() * ratio), 1)
+        scaled = image.Scale(width, height, wx.IMAGE_QUALITY_HIGH)
+        scaled.Resize(
+            box, wx.Point((box.width - width) // 2, (box.height - height) // 2)
+        )
+        bitmaps.append(wx.Bitmap(scaled))
+
+    return wx.BitmapBundle.FromBitmaps(*bitmaps)
+
+
+class PreviewCard(wx.Panel):
+    """Thumbnail, title and details of a link."""
+
+    # In DIP
+    THUMBNAIL_SIZE = (96, 54)
+
+    def __init__(self, parent: wx.Window, dark: bool = False):
+        super().__init__(parent)
+
+        thumbnail_size = self.FromDIP(wx.Size(*self.THUMBNAIL_SIZE))
+        self.thumbnail = wx.StaticBitmap(self, size=thumbnail_size)
+        self.thumbnail.SetMinSize(thumbnail_size)
+        # The height must not change when the thumbnail is loaded
+        self.SetMinSize(wx.Size(-1, thumbnail_size.height))
+        style = wx.ST_ELLIPSIZE_END | wx.ST_NO_AUTORESIZE
+        self.title = wx.StaticText(self, style=style)
+        self.title.SetFont(self.title.GetFont().Bold())
+        self.detail = wx.StaticText(self, style=style)
+        self.open_button = wx.Button(self, style=wx.BU_EXACTFIT)
+        self.open_button.SetBitmap(get_icon("open", dark))
+        self.open_button.SetToolTip(_("Open in the browser"))
+        self.remove_button = wx.Button(self, style=wx.BU_EXACTFIT)
+        self.remove_button.SetBitmap(get_icon("cancel", dark))
+        self.remove_button.SetToolTip(_("Remove this link"))
+
+        # A long title must not make the window wider
+        for text in (self.title, self.detail):
+            text.SetMinSize(wx.Size(1, -1))
+
+        texts = wx.BoxSizer(wx.VERTICAL)
+        texts.Add(self.title, 0, wx.EXPAND | wx.BOTTOM, self.FromDIP(SMALL))
+        texts.Add(self.detail, 0, wx.EXPAND)
+
+        center = wx.ALIGN_CENTER_VERTICAL
+        sizer = wx.BoxSizer(wx.HORIZONTAL)
+        sizer.Add(self.thumbnail, 0, center | wx.RIGHT, self.FromDIP(MEDIUM))
+        sizer.Add(texts, 1, center | wx.RIGHT, self.FromDIP(MEDIUM))
+        sizer.Add(self.open_button, 0, center | wx.RIGHT, self.FromDIP(SMALL))
+        sizer.Add(self.remove_button, 0, center)
+        self.SetSizer(sizer)
+
+    def set_content(
+        self, title: str, detail: str, thumbnail: Path | None = None
+    ) -> None:
+        self.title.SetLabelText(title)
+        self.title.SetToolTip(title)
+        self.detail.SetLabelText(detail)
+        bundle = (
+            load_thumbnail(thumbnail, self.THUMBNAIL_SIZE)
+            if thumbnail is not None
+            else None
+        )
+
+        if bundle is not None:
+            self.thumbnail.SetBitmap(bundle)
+
+        self.GetSizer().Show(self.thumbnail, bundle is not None)
+        self.Layout()
+
+
 class AddPanel(wx.Panel):
-    """Links, format and destination of the new downloads."""
+    """Links, format and destination of the new downloads.
+
+    Args:
+        load_preview: Called with a link when the user stops writing, or with
+            an empty string when the preview is obsolete. It returns False
+            if there will be no preview.
+
+    """
 
     MAX_RECENT_PATHS = 5
     # Height in DIP of the list of links
     URLS_HEIGHT = 72
+    # Milliseconds without changes before loading the preview
+    PREVIEW_DELAY = 500
 
-    def __init__(self, parent: wx.Window, dark: bool = False):
+    def __init__(
+        self,
+        parent: wx.Window,
+        load_preview: Callable[[str], bool],
+        dark: bool = False,
+    ):
         super().__init__(parent)
+
+        self._load_preview = load_preview
+        self._preview_url = ""
+        self._has_preview = False
+        self._preview_timer = wx.Timer(self)
+        self.Bind(wx.EVT_TIMER, self._on_preview_timer, self._preview_timer)
 
         # The hints don't work with multiline controls
         url_label = wx.StaticText(
@@ -72,6 +185,15 @@ class AddPanel(wx.Panel):
         )
         self.urls.SetDropTarget(UrlDropTarget(self.add_text))
         self.urls.Bind(wx.EVT_TEXT_PASTE, self._on_paste)
+        self.urls.Bind(wx.EVT_TEXT, self._on_urls)
+
+        self.preview = PreviewCard(self, dark)
+        self.preview.open_button.Bind(
+            wx.EVT_BUTTON, lambda _event: wx.LaunchDefaultBrowser(self._preview_url)
+        )
+        self.preview.remove_button.Bind(
+            wx.EVT_BUTTON, lambda _event: self._remove_previewed_url()
+        )
 
         self.download_button = wx.Button(self, label=_("Download"))
         self.download_button.SetBitmap(get_icon("download", dark))
@@ -120,7 +242,9 @@ class AddPanel(wx.Panel):
         sizer = wx.BoxSizer(wx.VERTICAL)
         sizer.Add(url_label, 0, wx.BOTTOM, small)
         sizer.Add(url_row, 0, wx.EXPAND | wx.BOTTOM, medium)
+        sizer.Add(self.preview, 0, wx.EXPAND | wx.BOTTOM, medium)
         sizer.Add(options_row, 0, wx.EXPAND)
+        sizer.Hide(self.preview)
         self.SetSizer(sizer)
 
     def get_urls(self) -> list[str]:
@@ -132,6 +256,67 @@ class AddPanel(wx.Panel):
         value = self.urls.GetValue()
         separator = "\n" if value and not value.endswith("\n") else ""
         self.urls.AppendText(f"{separator}{text.strip()}\n")
+
+    # Preview
+
+    def _on_urls(self, event: wx.CommandEvent) -> None:
+        event.Skip()
+        # The last link is the one that the user has just added
+        lines = self.get_urls()
+        url = lines[-1] if lines and is_url(lines[-1]) else ""
+
+        if url != self._preview_url:
+            self._preview_url = url
+            self._load_preview("")
+            self.show_preview(None)
+            self.schedule_preview()
+
+    def schedule_preview(self) -> None:
+        """Load the preview, if there is a link without preview."""
+        if self._preview_url and not self._has_preview:
+            self._preview_timer.StartOnce(self.PREVIEW_DELAY)
+        else:
+            self._preview_timer.Stop()
+
+    def _on_preview_timer(self, _event: wx.TimerEvent) -> None:
+        if self._preview_url and self._load_preview(self._preview_url):
+            self.preview.set_content(_("Loading preview..."), self._preview_url)
+            self._show_card(True)
+
+    def show_preview(self, preview: Preview | None) -> None:
+        """Show the preview of the last requested link. None if it has no preview."""
+        self._has_preview = preview is not None
+
+        if preview is not None:
+            self.preview.set_content(
+                preview.title, get_preview_detail(preview), preview.thumbnail
+            )
+
+        self._show_card(preview is not None)
+
+    def on_update_started(self) -> None:
+        """The preview that was loading has been cancelled."""
+        if not self._has_preview:
+            self._show_card(False)
+
+    def _show_card(self, show: bool) -> None:
+        if show != self.preview.IsShown():
+            self.GetSizer().Show(self.preview, show)
+            # The rest of the window changes its size
+            self.GetParent().Layout()
+
+    def _remove_previewed_url(self) -> None:
+        lines = [line for line in self.get_urls() if line != self._preview_url]
+        self.urls.SetValue("".join(f"{line}\n" for line in lines))
+        self.urls.SetInsertionPointEnd()
+        self.urls.SetFocus()
+
+    def stop(self) -> None:
+        """Don't load more previews, the window is closing."""
+        self._preview_timer.Stop()
+        self._preview_url = ""
+
+    # Options
 
     def get_preset(self) -> str:
         return self._presets[self.preset.GetSelection()]

@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/en/1.0.0/)
 ## [Unreleased]
 
 ### Added
+- Preview of the links with their title, duration and thumbnail
+- Presets for videos compatible with Android (720p) and with computers (1080p)
+- Select the theme: system, light or dark
 - Use Node, QuickJS or Bun with yt-dlp when Deno is not installed, some formats of YouTube need a JavaScript runtime
 - New main window: links, format presets and destination in the same place, actions for the selected downloads, details of the errors and shortcuts (Ctrl+Enter, Delete, Ctrl+,)
 - Cancel a single download

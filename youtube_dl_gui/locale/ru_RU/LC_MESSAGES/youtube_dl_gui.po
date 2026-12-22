@@ -1154,3 +1154,39 @@ msgstr "Запустить очередь"
 #: youtube_dl_gui/updatemanager.py
 msgid "The latest release does not have {0}"
 msgstr "В последнем выпуске нет {0}"
+
+#: youtube_dl_gui/labels.py
+msgid "System"
+msgstr "Системная"
+
+#: youtube_dl_gui/labels.py
+msgid "Light"
+msgstr "Светлая"
+
+#: youtube_dl_gui/labels.py
+msgid "Dark"
+msgstr "Тёмная"
+
+#: youtube_dl_gui/labels.py
+msgid "Video for Android"
+msgstr "Видео для Android"
+
+#: youtube_dl_gui/labels.py
+msgid "Video for computer (1080p)"
+msgstr "Видео для компьютера (1080p)"
+
+#: youtube_dl_gui/optionsframe.py
+msgid "Theme"
+msgstr "Тема"
+
+#: youtube_dl_gui/panels.py
+msgid "Open in the browser"
+msgstr "Открыть в браузере"
+
+#: youtube_dl_gui/panels.py
+msgid "Remove this link"
+msgstr "Удалить эту ссылку"
+
+#: youtube_dl_gui/panels.py
+msgid "Loading preview..."
+msgstr "Загрузка предпросмотра..."

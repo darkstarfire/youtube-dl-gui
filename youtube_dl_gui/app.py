@@ -15,7 +15,7 @@ from typing import Any, Callable
 
 import wx
 
-from .darktheme import enable_native_dark_mode
+from .darktheme import apply_theme
 from .info import __appname__, __packagename__
 from .logmanager import LogManager
 from .mainframe import MainFrame
@@ -60,8 +60,7 @@ class BaseApp(wx.App):
         super().OnInit()
         sys.displayhook = _displayHook
 
-        if opt_manager.options["dark_mode"]:
-            enable_native_dark_mode(self)
+        apply_theme(self, opt_manager.options["theme"])
 
         self.appName: str = __appname__
         self.locale: wx.Locale | None = None

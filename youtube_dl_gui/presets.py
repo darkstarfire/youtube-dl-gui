@@ -10,6 +10,8 @@ from typing import Any
 
 from .formats import FORMATS
 
+ANDROID = "android_video"
+DESKTOP_1080P = "desktop_1080p"
 BEST = "best"
 CUSTOM = "custom"
 
@@ -38,8 +40,48 @@ def _limit_height(height: int) -> str:
     )
 
 
+def _prefer_h264(height: int, prefer_mp4: bool) -> str:
+    """Return a filter which prefers MP4 files with H.264 and AAC.
+
+    Only the fields and the operators of youtube-dl are used, yt-dlp has more.
+    A field with an unknown value does not match, unless the operator has a "?".
+
+    Args:
+        height: Maximum height, or maximum width of the vertical videos.
+
+        prefer_mp4: If there is no separate H.264 video use any MP4 file before
+            other formats with more quality.
+
+    """
+    limits = (f"[width<={height}][height>{height}]", f"[height<={height}]")
+    h264_aac = [f"bestvideo[vcodec^=avc1]{x}+bestaudio[acodec^=mp4a]" for x in limits]
+    h264 = [f"bestvideo[vcodec^=avc1]{limit}+bestaudio" for limit in limits]
+    # Video and audio in the same file, some sites use other name for the codec
+    single_file = [
+        f"best[ext=mp4][vcodec^={codec}]{limit}"
+        for codec in ("avc1", "h264")
+        for limit in limits
+    ]
+    single_file.append(f"best[ext=mp4][height<=?{height}]")
+    any_codec = [
+        f"bestvideo{limits[0]}+bestaudio",
+        f"bestvideo[height<=?{height}]+bestaudio",
+    ]
+    rest = (
+        [*single_file, *h264, *any_codec]
+        if prefer_mp4
+        else [*h264, *any_codec, *single_file]
+    )
+
+    return "/".join([*h264_aac, *rest, f"best[height<=?{height}]", "best"])
+
+
 # The custom preset uses the options selected by the user
 PRESETS: dict[str, Preset | None] = {
+    # All the Android devices can play H.264 with 720p, most of them have more
+    # resolution but it's not guaranteed
+    ANDROID: Preset(video_format=_prefer_h264(720, True), needs_ffmpeg=True),
+    DESKTOP_1080P: Preset(video_format=_prefer_h264(1080, False), needs_ffmpeg=True),
     BEST: Preset(),
     "1080p": Preset(video_format=_limit_height(1080)),
     "720p": Preset(video_format=_limit_height(720)),

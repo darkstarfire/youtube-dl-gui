@@ -5,9 +5,9 @@ from typing import Callable
 
 import wx
 
-from .models import DownloadItem, DownloadResult, DownloadState
-from .presets import CUSTOM
-from .utils import Message
+from .models import DownloadItem, DownloadResult, DownloadState, Preview
+from .presets import ANDROID, CUSTOM, DESKTOP_1080P
+from .utils import THEME_DARK, THEME_LIGHT, THEME_SYSTEM, Message
 
 _: Callable[[str], str] = wx.GetTranslation
 
@@ -78,15 +78,42 @@ def get_speed(item: DownloadItem) -> str:
 
 
 def get_eta(item: DownloadItem) -> str:
-    if item.eta is None:
-        return ""
+    return "" if item.eta is None else format_time(item.eta)
 
-    minutes, seconds = divmod(item.eta, 60)
+
+def format_time(total_seconds: int) -> str:
+    minutes, seconds = divmod(total_seconds, 60)
     hours, minutes = divmod(minutes, 60)
 
     return (
         f"{hours}:{minutes:02}:{seconds:02}" if hours else f"{minutes:02}:{seconds:02}"
     )
+
+
+def get_preview_detail(preview: Preview) -> str:
+    """Return the known details of the link."""
+    parts = []
+
+    if preview.is_playlist:
+        parts.append(_("Playlist"))
+        if preview.playlist_count:
+            parts[0] += f" ({preview.playlist_count})"
+
+    if preview.duration:
+        parts.append(format_time(preview.duration))
+
+    if preview.uploader:
+        parts.append(preview.uploader)
+
+    return "  \u00b7  ".join(parts)
+
+
+def get_theme_labels() -> dict[str, str]:
+    return {
+        THEME_SYSTEM: _("System"),
+        THEME_LIGHT: _("Light"),
+        THEME_DARK: _("Dark"),
+    }
 
 
 def get_summary(items: list[DownloadItem]) -> str:
@@ -109,6 +136,8 @@ def get_summary(items: list[DownloadItem]) -> str:
 
 def get_preset_labels() -> dict[str, str]:
     return {
+        ANDROID: _("Video for Android"),
+        DESKTOP_1080P: _("Video for computer (1080p)"),
         "best": _("Best quality"),
         "1080p": _("Up to 1080p"),
         "720p": _("Up to 720p"),

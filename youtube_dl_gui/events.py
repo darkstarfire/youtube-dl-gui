@@ -11,6 +11,7 @@ from enum import Enum
 from typing import Callable
 
 from .ffmpegmanager import FFmpegLocation
+from .models import Preview
 
 
 class Component(Enum):
@@ -94,6 +95,22 @@ class RequirementsChecked(Event):
 
     has_backend: bool
     ffmpeg: FFmpegLocation | None
+
+
+@dataclass(frozen=True)
+class PreviewLoaded(Event):
+    """Result of loading the preview of a link.
+
+    Attributes:
+        request_id: Used to ignore the obsolete events.
+
+        preview: None if the link has no preview.
+
+    """
+
+    request_id: int
+    url: str
+    preview: Preview | None
 
 
 EventSink = Callable[[Event], None]

@@ -18,6 +18,7 @@ from .downloadmanager import DownloadManager
 from .events import (
     Event,
     ItemChanged,
+    PreviewLoaded,
     QueueFinished,
     RequirementsChecked,
     UpdateFinished,
@@ -26,6 +27,7 @@ from .events import (
 )
 from .models import DownloadItem, DownloadList, DownloadState
 from .parsers import OptionsParser
+from .preview import PreviewLoader
 from .updatemanager import RequirementsThread, UpdateThread
 
 if TYPE_CHECKING:
@@ -64,6 +66,7 @@ class QueueController:
         self._options_parser = OptionsParser()
         self._manager: DownloadManager | None = None
         self._update_thread: UpdateThread | None = None
+        self._preview_loader = PreviewLoader(self.emit)
 
         self._events: list[Event] = []
         self._events_lock = Lock()
@@ -132,6 +135,9 @@ class QueueController:
             self.requirements = event
         elif isinstance(event, UpdateSucceeded):
             self.check_requirements()
+        elif isinstance(event, PreviewLoaded):
+            if not self._preview_loader.accept(event):
+                return
 
         Publisher.sendMessage(EVENT_TOPIC, event=event)
 
@@ -279,6 +285,33 @@ class QueueController:
 
         Publisher.sendMessage(LIST_TOPIC)
 
+    # Preview of the links
+
+    def request_preview(self, url: str) -> bool:
+        """Load the preview of the url, the result is a PreviewLoaded event.
+
+        The previous request is cancelled.
+
+        Returns:
+            False if it's not possible now.
+
+        """
+        self.cancel_preview()
+
+        if (
+            self.requirements is None
+            or not self.requirements.has_backend
+            or self.is_updating
+        ):
+            return False
+
+        self._preview_loader.request(url, self.opt_manager.options)
+        return True
+
+    def cancel_preview(self) -> None:
+        """There will be no event for the current request."""
+        self._preview_loader.cancel()
+
     # Third party binaries
 
     def check_requirements(self) -> None:
@@ -297,6 +330,8 @@ class QueueController:
         if self.is_running or self.is_updating:
             return False
 
+        # Windows can't replace the CLI Backend while it's running
+        self._preview_loader.cancel(force=True)
         self._update_thread = UpdateThread(self.opt_manager, self.emit, **kwargs)
         return True
 
@@ -304,6 +339,8 @@ class QueueController:
         """Stop all the threads."""
         with self._events_lock:
             self._closed = True
+
+        self._preview_loader.close()
 
         if self._manager is not None:
             self._manager.stop_downloads()
