@@ -33,12 +33,20 @@ from .info import (
     __maintainer__,
     __projecturl__,
 )
-from .labels import get_summary
+from .labels import get_summary, translate
 from .logmanager import LogManager
 from .models import DownloadItem, DownloadState
 from .optionsframe import PreferencesDialog
 from .optionsmanager import OptionsManager
-from .panels import LARGE, MEDIUM, ActionBar, AddPanel, Footer, QueuePanel
+from .panels import (
+    LARGE,
+    MEDIUM,
+    ActionBar,
+    AddPanel,
+    Footer,
+    QueuePanel,
+    show_menu_below,
+)
 from .presets import needs_ffmpeg
 from .utils import (
     IS_WINDOWS,
@@ -118,7 +126,10 @@ class MainFrame(wx.Frame):
         self.load_options()
         dark_mode(self._panel, self._dark_mode)
 
-        self.SetMinSize(self.FromDIP(wx.Size(*self.FRAMES_MIN_SIZE)))
+        # The translated texts can need more space
+        min_size = self.FromDIP(wx.Size(*self.FRAMES_MIN_SIZE))
+        min_size.IncTo(wx.Size(self._panel.GetSizer().GetMinSize().width, -1))
+        self.SetMinSize(min_size)
         self.Center()
         self._update_actions()
         self.add_panel.urls.SetFocus()
@@ -439,10 +450,9 @@ class MainFrame(wx.Frame):
         """Show the menu below the button or at the position of the mouse."""
         if button is None:
             self.PopupMenu(menu)
+            menu.Destroy()
         else:
-            button.PopupMenu(menu, wx.Point(0, button.GetSize().height))
-
-        menu.Destroy()
+            show_menu_below(button, menu)
 
     def _show_item_menu(self, button: wx.Window | None = None) -> None:
         selection = self.queue_panel.get_selection()
@@ -591,7 +601,7 @@ class MainFrame(wx.Frame):
             is_ffmpeg = event.component is Component.FFMPEG
             name = "FFmpeg" if is_ffmpeg else self.opt_manager.options["cli_backend"]
             self._show_error(
-                _("Failed to install {0}: {1}").format(name, event.message),
+                _("Failed to install {0}: {1}").format(name, translate(event.message)),
                 (
                     _("Try again"),
                     self.install_ffmpeg if is_ffmpeg else self.update_backend,
@@ -776,7 +786,8 @@ class MainFrame(wx.Frame):
         info.SetWebSite(__projecturl__)
         info.SetLicense(__licensefull__)
         info.AddDeveloper(
-            f"{__author__}\n{__maintainer__}\nsee AUTHORS file for the complete list."
+            f"{__author__}\n{__maintainer__}\n"
+            + _("see AUTHORS file for the complete list.")
         )
 
         wx.adv.AboutBox(info)
@@ -829,5 +840,9 @@ class MainFrame(wx.Frame):
         """Stop the threads, save the options and close the window."""
         self._message_timer.Stop()
         self.controller.close()
-        self._save_options()
-        self.Destroy()
+
+        try:
+            self._save_options()
+        finally:
+            # A full disk must not keep the window open
+            self.Destroy()

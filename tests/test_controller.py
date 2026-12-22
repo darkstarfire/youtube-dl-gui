@@ -93,6 +93,21 @@ class TestEvents(ControllerTestCase):
         """Between 4 and 10 times per second."""
         self.assertTrue(4 <= 1000 / QueueController.FLUSH_INTERVAL <= 10)
 
+    def test_update_rate_with_real_time(self):
+        """Simulate one second of events with the clock of the GUI."""
+        scheduled = []
+        self.wx.CallAfter.side_effect = lambda later, delay, function: (
+            scheduled.append((now + delay, function))
+        )
+
+        for now in range(0, 1000, 5):
+            while scheduled and scheduled[0][0] <= now:
+                scheduled.pop(0)[1]()
+            self.controller.emit(ItemChanged(now % 3))
+
+        self.assertTrue(5 <= len(self.messages) <= 7, len(self.messages))
+        self.assertEqual(self.messages[0], {0, 1, 2})
+
     def test_closed(self):
         self.controller.emit(ItemChanged(1))
         self.controller.close()

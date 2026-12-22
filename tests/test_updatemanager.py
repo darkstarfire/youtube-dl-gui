@@ -184,6 +184,13 @@ class TestUpdateThread(TempDirTestCase):
             ["UpdateStarted ffmpeg", "UpdateFailed ffmpeg", "UpdateFinished"],
         )
 
+    def test_error_can_be_translated(self):
+        self.mock_install.side_effect = binaries.ChecksumError("No {0}", "SHA256")
+        self.update(update_backend=False, reinstall_ffmpeg=True)
+        (message,) = [e.message for e in self.events if hasattr(e, "message")]
+        self.assertEqual(message, "No SHA256")
+        self.assertEqual((message.text, message.values), ("No {0}", ("SHA256",)))
+
     def test_check_requirements(self):
         self.mock_find.return_value = None
         result = updatemanager.check_requirements(self.options)

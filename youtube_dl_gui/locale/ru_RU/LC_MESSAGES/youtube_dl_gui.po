@@ -21,15 +21,15 @@ msgstr ""
 
 #: youtube_dl_gui/app.py:148
 msgid "Failed to locate CLI Backend and updates are disabled"
-msgstr ""
+msgstr "Программа загрузки не найдена, а обновления отключены"
 
 #: youtube_dl_gui/app.py:149
 msgid "Error"
-msgstr ""
+msgstr "Ошибка"
 
 #: youtube_dl_gui/formats.py:10
 msgid "ID"
-msgstr ""
+msgstr "ID"
 
 #: youtube_dl_gui/formats.py:11 youtube_dl_gui/mainframe.py:293
 msgid "Title"
@@ -241,7 +241,7 @@ msgstr "Скопировать команду для CLI"
 
 #: youtube_dl_gui/mainframe.py:393 youtube_dl_gui/widgets.py:517
 msgid "Clip Multimedia"
-msgstr ""
+msgstr "Вырезать фрагмент"
 
 #: youtube_dl_gui/mainframe.py:394
 msgid "Open destination"
@@ -315,7 +315,7 @@ msgstr "Нет ни одного элемента для скачивания"
 msgid ""
 "Updates are disabled for your system. Please use the system's package "
 "manager to update the CLI Backend."
-msgstr ""
+msgstr "Обновления отключены в вашей системе. Обновите программу загрузки с помощью менеджера пакетов."
 
 #: youtube_dl_gui/mainframe.py:1420
 msgid "Are you sure you want to exit?"
@@ -355,19 +355,19 @@ msgstr "Особые"
 
 #: youtube_dl_gui/optionsframe.py:333 youtube_dl_gui/optionsframe.py:722
 msgid "Albanian"
-msgstr ""
+msgstr "Албанский"
 
 #: youtube_dl_gui/optionsframe.py:334
 msgid "Arabic"
-msgstr ""
+msgstr "Арабский"
 
 #: youtube_dl_gui/optionsframe.py:335
 msgid "Cuba"
-msgstr ""
+msgstr "Куба"
 
 #: youtube_dl_gui/optionsframe.py:336
 msgid "Czech"
-msgstr ""
+msgstr "Чешский"
 
 #: youtube_dl_gui/optionsframe.py:337 youtube_dl_gui/optionsframe.py:712
 msgid "German"
@@ -388,15 +388,15 @@ msgstr "Итальянский"
 
 #: youtube_dl_gui/optionsframe.py:341
 msgid "Japanese"
-msgstr ""
+msgstr "Японский"
 
 #: youtube_dl_gui/optionsframe.py:342
 msgid "Korean"
-msgstr ""
+msgstr "Корейский"
 
 #: youtube_dl_gui/optionsframe.py:343 youtube_dl_gui/optionsframe.py:716
 msgid "Polish"
-msgstr ""
+msgstr "Польский"
 
 #: youtube_dl_gui/optionsframe.py:344 youtube_dl_gui/optionsframe.py:717
 msgid "Portuguese"
@@ -408,7 +408,7 @@ msgstr "Русский"
 
 #: youtube_dl_gui/optionsframe.py:346
 msgid "Slovak"
-msgstr ""
+msgstr "Словацкий"
 
 #: youtube_dl_gui/optionsframe.py:347 youtube_dl_gui/optionsframe.py:719
 msgid "Spanish"
@@ -416,11 +416,11 @@ msgstr "Испанский"
 
 #: youtube_dl_gui/optionsframe.py:348
 msgid "Simplified Chinese"
-msgstr ""
+msgstr "Китайский (упрощённый)"
 
 #: youtube_dl_gui/optionsframe.py:349
 msgid "Traditional Chinese"
-msgstr ""
+msgstr "Китайский (традиционный)"
 
 #: youtube_dl_gui/optionsframe.py:352
 msgid "Language"
@@ -444,7 +444,7 @@ msgstr "Больше параметров"
 
 #: youtube_dl_gui/optionsframe.py:371
 msgid "Dark theme"
-msgstr ""
+msgstr "Тёмная тема"
 
 #: youtube_dl_gui/optionsframe.py:373
 msgid "Confirm on exit"
@@ -537,7 +537,7 @@ msgstr "Турецкий"
 
 #: youtube_dl_gui/optionsframe.py:723
 msgid "Chinese"
-msgstr ""
+msgstr "Китайский"
 
 #: youtube_dl_gui/optionsframe.py:727
 msgid "None"
@@ -637,7 +637,7 @@ msgstr "Очистить"
 
 #: youtube_dl_gui/optionsframe.py:1062
 msgid "CLI Backend"
-msgstr ""
+msgstr "Программа загрузки"
 
 #: youtube_dl_gui/optionsframe.py:1066
 msgid "CLI Backend command line options (e.g. --help)"
@@ -649,7 +649,7 @@ msgstr "Особые параметры"
 
 #: youtube_dl_gui/optionsframe.py:1072
 msgid "Debug CLI Backend"
-msgstr ""
+msgstr "Отладка программы загрузки"
 
 #: youtube_dl_gui/optionsframe.py:1073
 msgid "Ignore errors"
@@ -657,7 +657,7 @@ msgstr "Игнорировать ошибки"
 
 #: youtube_dl_gui/optionsframe.py:1074
 msgid "Ignore CLI Backend config"
-msgstr ""
+msgstr "Игнорировать настройки программы загрузки"
 
 #: youtube_dl_gui/optionsframe.py:1075
 msgid "No mtime"
@@ -669,11 +669,11 @@ msgstr "Использовать нативный HLS"
 
 #: youtube_dl_gui/widgets.py:373
 msgid "Yes"
-msgstr ""
+msgstr "Да"
 
 #: youtube_dl_gui/widgets.py:374
 msgid "No"
-msgstr ""
+msgstr "Нет"
 
 #: youtube_dl_gui/widgets.py:440 youtube_dl_gui/widgets.py:696
 msgid "Cancel"
@@ -681,20 +681,476 @@ msgstr "Отмена"
 
 #: youtube_dl_gui/widgets.py:529
 msgid "Clip start"
-msgstr ""
+msgstr "Начало фрагмента"
 
 #: youtube_dl_gui/widgets.py:549
 msgid "Clip end"
-msgstr ""
+msgstr "Конец фрагмента"
 
 #: youtube_dl_gui/widgets.py:665
 msgid "Invalid timespan"
-msgstr ""
+msgstr "Недопустимый интервал"
 
 #: youtube_dl_gui/widgets.py:695
 msgid "OK"
-msgstr ""
+msgstr "ОК"
 
 #: youtube_dl_gui/widgets.py:758
 msgid "Log Viewer"
 msgstr "Просмотрщик журнала"
+
+#: youtube_dl_gui/binaries.py
+msgid "There is no SHA256 for {0}"
+msgstr "Нет SHA256 для {0}"
+
+#: youtube_dl_gui/binaries.py
+msgid "Insecure download URL: {0}"
+msgstr "Небезопасный URL загрузки: {0}"
+
+#: youtube_dl_gui/binaries.py
+msgid "Wrong SHA256 for {0}: expected {1}, got {2}"
+msgstr "Неверный SHA256 для {0}: ожидался {1}, получен {2}"
+
+#: youtube_dl_gui/binaries.py
+msgid "Unsafe path in archive: {0}"
+msgstr "Небезопасный путь в архиве: {0}"
+
+#: youtube_dl_gui/binaries.py
+msgid "{0} does not have: {1}"
+msgstr "{0} не содержит: {1}"
+
+#: youtube_dl_gui/binaries.py
+msgid "Failed to extract {0}: {1}"
+msgstr "Не удалось распаковать {0}: {1}"
+
+#: youtube_dl_gui/binaries.py
+msgid "Download cancelled"
+msgstr "Загрузка отменена"
+
+#: youtube_dl_gui/downloaders.py
+msgid "Child process exited with non-zero code: {0}"
+msgstr "Программа загрузки завершилась с кодом ошибки {0}"
+
+#: youtube_dl_gui/downloaders.py
+msgid "Failed to start CLI Backend: {0}"
+msgstr "Не удалось запустить программу загрузки: {0}"
+
+#: youtube_dl_gui/ffmpegmanager.py
+msgid "There are no FFmpeg builds for {0} {1}. Please install FFmpeg"
+msgstr "Нет сборок FFmpeg для {0} {1}. Установите FFmpeg вручную"
+
+#: youtube_dl_gui/ffmpegmanager.py
+msgid "The downloaded FFmpeg does not work on this system"
+msgstr "Загруженный FFmpeg не работает в этой системе"
+
+#: youtube_dl_gui/labels.py
+msgid "Completed with warnings"
+msgstr "Завершено с предупреждениями"
+
+#: youtube_dl_gui/labels.py
+msgid "Already downloaded"
+msgstr "Уже загружено"
+
+#: youtube_dl_gui/labels.py
+msgid "Filesize out of limits"
+msgstr "Размер файла вне пределов"
+
+#: youtube_dl_gui/labels.py
+msgid "The queue is empty"
+msgstr "Очередь пуста"
+
+#: youtube_dl_gui/labels.py
+msgid "Best quality"
+msgstr "Лучшее качество"
+
+#: youtube_dl_gui/labels.py
+msgid "Up to 1080p"
+msgstr "До 1080p"
+
+#: youtube_dl_gui/labels.py
+msgid "Up to 720p"
+msgstr "До 720p"
+
+#: youtube_dl_gui/labels.py
+msgid "MP3 audio"
+msgstr "Аудио MP3"
+
+#: youtube_dl_gui/labels.py
+msgid "Original audio"
+msgstr "Исходное аудио"
+
+#: youtube_dl_gui/labels.py
+msgid "Queued"
+msgstr "В очереди"
+
+#: youtube_dl_gui/labels.py
+msgid "Preparing"
+msgstr "Подготовка"
+
+#: youtube_dl_gui/labels.py
+msgid "Downloading"
+msgstr "Загрузка"
+
+#: youtube_dl_gui/labels.py
+msgid "Processing"
+msgstr "Обработка"
+
+#: youtube_dl_gui/labels.py
+msgid "Paused"
+msgstr "Приостановлено"
+
+#: youtube_dl_gui/labels.py
+msgid "Completed"
+msgstr "Завершено"
+
+#: youtube_dl_gui/labels.py
+msgid "Cancelled"
+msgstr "Отменено"
+
+#: youtube_dl_gui/labels.py
+msgid "Active"
+msgstr "Активные"
+
+#: youtube_dl_gui/mainframe.py
+msgid "Only add to the queue"
+msgstr "Только добавить в очередь"
+
+#: youtube_dl_gui/mainframe.py
+msgid "Try again"
+msgstr "Повторить"
+
+#: youtube_dl_gui/mainframe.py
+msgid "Move up"
+msgstr "Переместить вверх"
+
+#: youtube_dl_gui/mainframe.py
+msgid "Move down"
+msgstr "Переместить вниз"
+
+#: youtube_dl_gui/mainframe.py
+msgid "Copy URL"
+msgstr "Копировать URL"
+
+#: youtube_dl_gui/mainframe.py
+msgid "Copy command"
+msgstr "Копировать команду"
+
+#: youtube_dl_gui/mainframe.py
+msgid "Install or update FFmpeg"
+msgstr "Установить или обновить FFmpeg"
+
+#: youtube_dl_gui/mainframe.py
+msgid "Preferences"
+msgstr "Настройки"
+
+#: youtube_dl_gui/mainframe.py
+msgid "Locate FFmpeg"
+msgstr "Указать FFmpeg"
+
+#: youtube_dl_gui/mainframe.py
+msgid "Successful downloads: {0} ({1})"
+msgstr "Успешных загрузок: {0} ({1})"
+
+#: youtube_dl_gui/mainframe.py
+msgid "see AUTHORS file for the complete list."
+msgstr "полный список в файле AUTHORS."
+
+#: youtube_dl_gui/mainframe.py
+msgid "FFmpeg was not found. It is needed for MP3 and high quality video.\nDownload it now? About {0} MB to download and {1} MB on disk."
+msgstr "FFmpeg не найден. Он нужен для MP3 и видео высокого качества.\nЗагрузить сейчас? Около {0} МБ для загрузки и {1} МБ на диске."
+
+#: youtube_dl_gui/mainframe.py
+msgid "Remove"
+msgstr "Удалить"
+
+#: youtube_dl_gui/mainframe.py
+msgid "Update {0}"
+msgstr "Обновить {0}"
+
+#: youtube_dl_gui/mainframe.py
+msgid "No FFmpeg: MP3 and HD may fail"
+msgstr "Нет FFmpeg: возможны ошибки MP3 и HD"
+
+#: youtube_dl_gui/mainframe.py
+msgid "Links that were already in the queue: {0}"
+msgstr "Ссылок уже в очереди: {0}"
+
+#: youtube_dl_gui/mainframe.py
+msgid "yt-dlg uses the FFmpeg found in {0}. It has priority over the downloaded one. Download anyway?"
+msgstr "yt-dlg использует FFmpeg из {0}. Он имеет приоритет над загруженным. Всё равно загрузить?"
+
+#: youtube_dl_gui/mainframe.py
+msgid "Install now"
+msgstr "Установить сейчас"
+
+#: youtube_dl_gui/mainframe.py
+msgid "Learn more"
+msgstr "Подробнее"
+
+#: youtube_dl_gui/mainframe.py
+msgid "Ignore"
+msgstr "Пропустить"
+
+#: youtube_dl_gui/mainframe.py
+msgid "Unable to use the directory '{0}': {1}"
+msgstr "Не удалось использовать папку '{0}': {1}"
+
+#: youtube_dl_gui/mainframe.py
+msgid "{0} is needed to download videos"
+msgstr "Для загрузки видео нужен {0}"
+
+#: youtube_dl_gui/mainframe.py
+msgid "Locate"
+msgstr "Указать"
+
+#: youtube_dl_gui/mainframe.py
+msgid "Install"
+msgstr "Установить"
+
+#: youtube_dl_gui/mainframe.py
+msgid "The file does not exist: {0}"
+msgstr "Файл не существует: {0}"
+
+#: youtube_dl_gui/mainframe.py
+msgid "Downloading {0}: {1}%"
+msgstr "Загрузка {0}: {1}%"
+
+#: youtube_dl_gui/mainframe.py
+msgid "Downloading {0}..."
+msgstr "Загрузка {0}..."
+
+#: youtube_dl_gui/mainframe.py
+msgid "{0} was installed"
+msgstr "{0} установлен"
+
+#: youtube_dl_gui/mainframe.py
+msgid "Failed to install {0}: {1}"
+msgstr "Не удалось установить {0}: {1}"
+
+#: youtube_dl_gui/optionsframe.py
+msgid "Appearance"
+msgstr "Внешний вид"
+
+#: youtube_dl_gui/optionsframe.py
+msgid "These changes take effect after a restart"
+msgstr "Эти изменения вступят в силу после перезапуска"
+
+#: youtube_dl_gui/optionsframe.py
+msgid "Confirmations"
+msgstr "Подтверждения"
+
+#: youtube_dl_gui/optionsframe.py
+msgid "When the queue ends"
+msgstr "Когда очередь завершится"
+
+#: youtube_dl_gui/optionsframe.py
+msgid "Show a system notification"
+msgstr "Показать системное уведомление"
+
+#: youtube_dl_gui/optionsframe.py
+msgid "Shut down the computer"
+msgstr "Выключить компьютер"
+
+#: youtube_dl_gui/optionsframe.py
+msgid "Destination"
+msgstr "Назначение"
+
+#: youtube_dl_gui/optionsframe.py
+msgid "Default folder"
+msgstr "Папка по умолчанию"
+
+#: youtube_dl_gui/optionsframe.py
+msgid "Filename"
+msgstr "Имя файла"
+
+#: youtube_dl_gui/optionsframe.py
+msgid "Modification date"
+msgstr "Дата изменения"
+
+#: youtube_dl_gui/optionsframe.py
+msgid "Use the download date instead of the video date"
+msgstr "Использовать дату загрузки вместо даты видео"
+
+#: youtube_dl_gui/optionsframe.py
+msgid "Quality"
+msgstr "Качество"
+
+#: youtube_dl_gui/optionsframe.py
+msgid "Default format"
+msgstr "Формат по умолчанию"
+
+#: youtube_dl_gui/optionsframe.py
+msgid "Custom format"
+msgstr "Пользовательский формат"
+
+#: youtube_dl_gui/optionsframe.py
+msgid "Filter"
+msgstr "Фильтр"
+
+#: youtube_dl_gui/optionsframe.py
+msgid "Don't convert"
+msgstr "Не преобразовывать"
+
+#: youtube_dl_gui/optionsframe.py
+msgid "Convert to audio"
+msgstr "Преобразовать в аудио"
+
+#: youtube_dl_gui/optionsframe.py
+msgid "After the download"
+msgstr "После загрузки"
+
+#: youtube_dl_gui/optionsframe.py
+msgid "Automatic"
+msgstr "Автоматически"
+
+#: youtube_dl_gui/optionsframe.py
+msgid "Location"
+msgstr "Расположение"
+
+#: youtube_dl_gui/optionsframe.py
+msgid "Download"
+msgstr "Скачать"
+
+#: youtube_dl_gui/optionsframe.py
+msgid "First video"
+msgstr "Первое видео"
+
+#: youtube_dl_gui/optionsframe.py
+msgid "Last video"
+msgstr "Последнее видео"
+
+#: youtube_dl_gui/optionsframe.py
+msgid "Maximum downloads"
+msgstr "Максимум загрузок"
+
+#: youtube_dl_gui/optionsframe.py
+msgid "0 means no limit"
+msgstr "0 означает без ограничений"
+
+#: youtube_dl_gui/optionsframe.py
+msgid "The passwords are not saved when you exit"
+msgstr "Пароли не сохраняются при выходе"
+
+#: youtube_dl_gui/optionsframe.py
+msgid "Program"
+msgstr "Программа"
+
+#: youtube_dl_gui/optionsframe.py
+msgid "Simultaneous downloads"
+msgstr "Одновременные загрузки"
+
+#: youtube_dl_gui/optionsframe.py
+msgid "Extra arguments"
+msgstr "Дополнительные аргументы"
+
+#: youtube_dl_gui/optionsframe.py
+msgid "Restore the options of this page"
+msgstr "Сбросить параметры этой страницы"
+
+#: youtube_dl_gui/optionsframe.py
+msgid "Insert"
+msgstr "Вставить"
+
+#: youtube_dl_gui/optionsframe.py
+msgid "Files"
+msgstr "Файлы"
+
+#: youtube_dl_gui/optionsframe.py
+msgid "Subtitles and playlists"
+msgstr "Субтитры и плейлисты"
+
+#: youtube_dl_gui/optionsframe.py
+msgid "Network and account"
+msgstr "Сеть и учётная запись"
+
+#: youtube_dl_gui/optionsframe.py
+msgid "Restore defaults"
+msgstr "Сбросить"
+
+#: youtube_dl_gui/optionsframe.py
+msgid "Restore the default options of the page '{0}'?"
+msgstr "Сбросить параметры страницы '{0}'?"
+
+#: youtube_dl_gui/optionsframe.py
+msgid "Preview"
+msgstr "Пример"
+
+#: youtube_dl_gui/optionsframe.py
+msgid "In use: {0}"
+msgstr "Используется: {0}"
+
+#: youtube_dl_gui/optionsframe.py
+msgid "not found"
+msgstr "не найдено"
+
+#: youtube_dl_gui/optionsframe.py
+msgid "Open log"
+msgstr "Открыть журнал"
+
+#: youtube_dl_gui/optionsframe.py
+msgid "Clear log"
+msgstr "Очистить журнал"
+
+#: youtube_dl_gui/optionsframe.py
+msgid "after a restart"
+msgstr "после перезапуска"
+
+#: youtube_dl_gui/panels.py
+msgid "Progress"
+msgstr "Прогресс"
+
+#: youtube_dl_gui/panels.py
+msgid "Open file"
+msgstr "Открыть файл"
+
+#: youtube_dl_gui/panels.py
+msgid "Clear completed"
+msgstr "Убрать завершённые"
+
+#: youtube_dl_gui/panels.py
+msgid "More actions"
+msgstr "Другие действия"
+
+#: youtube_dl_gui/panels.py
+msgid "Paste or drop one or more links, one per line"
+msgstr "Вставьте или перетащите одну или несколько ссылок, по одной в строке"
+
+#: youtube_dl_gui/panels.py
+msgid "Add to the queue and start"
+msgstr "Добавить в очередь и начать"
+
+#: youtube_dl_gui/panels.py
+msgid "Format"
+msgstr "Формат"
+
+#: youtube_dl_gui/panels.py
+msgid "Save to"
+msgstr "Сохранить в"
+
+#: youtube_dl_gui/panels.py
+msgid "Open"
+msgstr "Открыть"
+
+#: youtube_dl_gui/panels.py
+msgid "Paste a link above and press Download to start"
+msgstr "Вставьте ссылку выше и нажмите «Скачать»"
+
+#: youtube_dl_gui/panels.py
+msgid "Log"
+msgstr "Журнал"
+
+#: youtube_dl_gui/panels.py
+msgid "Settings"
+msgstr "Настройки"
+
+#: youtube_dl_gui/panels.py
+msgid "Stop all"
+msgstr "Остановить все"
+
+#: youtube_dl_gui/panels.py
+msgid "Start queue"
+msgstr "Запустить очередь"
+
+#: youtube_dl_gui/updatemanager.py
+msgid "The latest release does not have {0}"
+msgstr "В последнем выпуске нет {0}"

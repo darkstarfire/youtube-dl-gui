@@ -4,6 +4,7 @@
 
 
 import sys
+import tempfile
 import time
 import unittest
 from pathlib import Path
@@ -93,6 +94,58 @@ class TestDownloadManager(unittest.TestCase):
         self.assertEqual(
             self.get_states(), [DownloadState.CANCELLED, DownloadState.COMPLETED]
         )
+
+    def test_cancel_with_several_active_items(self):
+        """Only the worker of the item is stopped."""
+        script = "import time; print('[x] 1', flush=True); time.sleep({0})"
+        self.start(
+            ["-c", script.format(30)], ["-c", script.format(1.5)], workers_number=2
+        )
+        self.wait(lambda: all(item.state.is_active for item in self.items))
+        with mock.patch.object(
+            YoutubeDLDownloader,
+            "stop",
+            autospec=True,
+            side_effect=YoutubeDLDownloader.stop,
+        ) as mock_stop:
+            self.manager.cancel(self.items[0].object_id)
+            self.assertEqual(mock_stop.call_count, 1)
+
+        self.assertFalse(self.finish().stopped)
+        self.assertEqual(
+            self.get_states(), [DownloadState.CANCELLED, DownloadState.COMPLETED]
+        )
+
+    def test_cancel_while_post_processing(self):
+        """FFmpeg, a child of the CLI Backend, must also be stopped."""
+        with tempfile.TemporaryDirectory() as directory:
+            beat = Path(directory, "beat")
+            child = (
+                "import sys, time\n"
+                "for _ in range(600):\n"
+                "    with open(sys.argv[1], 'a') as file: file.write('.')\n"
+                "    time.sleep(0.05)\n"
+            )
+            backend = (
+                "import subprocess, sys\n"
+                "print('[download] Destination: a.f1.mp4', flush=True)\n"
+                "print('[Merger] Merging formats into \"a.mkv\"', flush=True)\n"
+                f"subprocess.run([sys.executable, '-c', {child!r}, {str(beat)!r}])\n"
+            )
+            self.start(["-c", backend], ["-c", ""])
+            self.wait(
+                lambda: self.items[0].state is DownloadState.PROCESSING
+                and beat.exists()
+            )
+            self.manager.cancel(self.items[0].object_id)
+            self.assertFalse(self.finish().stopped)
+            self.assertEqual(
+                self.get_states(), [DownloadState.CANCELLED, DownloadState.COMPLETED]
+            )
+
+            size = beat.stat().st_size
+            time.sleep(0.4)
+            self.assertEqual(beat.stat().st_size, size)
 
     def test_stop_keeps_the_queued_items(self):
         self.start(SLEEP, SLEEP, ["-c", ""], workers_number=2)

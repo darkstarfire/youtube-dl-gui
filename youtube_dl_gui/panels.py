@@ -12,14 +12,31 @@ import wx
 import wx.dataview as dv
 
 from .icons import get_icon
-from .labels import get_eta, get_preset_labels, get_speed, get_status, get_title
-from .models import DownloadItem, DownloadList
+from .labels import (
+    get_eta,
+    get_preset_labels,
+    get_result_labels,
+    get_speed,
+    get_state_label,
+    get_status,
+    get_title,
+    translate,
+)
+from .models import DownloadItem, DownloadList, DownloadState
 from .widgets import ExtComboBox
 
 _: Callable[[str], str] = wx.GetTranslation
 
 # Spacing in DIP, always use it with FromDIP()
 SMALL, MEDIUM, LARGE, EXTRA = 4, 8, 12, 16
+
+
+def show_menu_below(button: wx.Window, menu: wx.Menu) -> None:
+    """Show the menu below the button and destroy it."""
+    # On Wayland the position is relative to the parent, not to the button
+    rect = button.GetRect()
+    button.GetParent().PopupMenu(menu, wx.Point(rect.x, rect.y + rect.height))
+    menu.Destroy()
 
 
 class UrlDropTarget(wx.TextDropTarget):
@@ -200,7 +217,7 @@ class QueueModel(dv.DataViewIndexListModel):
 class QueuePanel(wx.Panel):
     """Table of downloads and details of the selected one."""
 
-    # Width in DIP, the title uses the remaining space
+    # Minimum width in DIP, the title uses the remaining space
     WIDTHS = {
         QueueModel.PROGRESS: 130,
         QueueModel.SPEED: 95,
@@ -217,6 +234,7 @@ class QueuePanel(wx.Panel):
         self.view.AssociateModel(self.model)
 
         labels = (_("Title"), _("Progress"), _("Speed"), _("ETA"), _("Status"))
+        self._widths = self._get_widths(labels)
         for column, label in enumerate(labels):
             if column == QueueModel.PROGRESS:
                 renderer: dv.DataViewRenderer = dv.DataViewProgressRenderer()
@@ -230,7 +248,7 @@ class QueuePanel(wx.Panel):
                     label,
                     renderer,
                     column,
-                    width=self.FromDIP(self.WIDTHS.get(column, self.MIN_TITLE_WIDTH)),
+                    width=self._widths.get(column, self.FromDIP(self.MIN_TITLE_WIDTH)),
                     align=wx.ALIGN_LEFT,
                     flags=dv.DATAVIEW_COL_RESIZABLE,
                 )
@@ -273,12 +291,35 @@ class QueuePanel(wx.Panel):
         self.view.Bind(wx.EVT_SIZE, self._on_size)
         self.sync()
 
+    def _get_widths(self, headers: tuple[str, ...]) -> dict[int, int]:
+        """Return the width in pixels needed by the translated texts."""
+        texts = {column: [headers[column]] for column in self.WIDTHS}
+        texts[QueueModel.STATUS].extend(map(get_state_label, DownloadState))
+        # The status can have a symbol before the text
+        texts[QueueModel.STATUS].extend(
+            f"\u2715 {label}" for label in get_result_labels().values()
+        )
+        margin = self.FromDIP(EXTRA)
+        # Some themes use a bold font for the headers
+        font = self.GetFont().Bold()
+
+        return {
+            column: max(
+                self.FromDIP(width),
+                *(
+                    self.GetFullTextExtent(text, font)[0] + margin
+                    for text in texts[column]
+                ),
+            )
+            for column, width in self.WIDTHS.items()
+        }
+
     def _on_size(self, event: wx.SizeEvent) -> None:
         event.Skip()
         # Don't read the width of the last column, GTK gives it the unused space
-        used = self.FromDIP(self.WIDTHS[QueueModel.STATUS]) + sum(
-            self.view.GetColumn(column).GetWidth() or self.FromDIP(width)
-            for column, width in self.WIDTHS.items()
+        used = self._widths[QueueModel.STATUS] + sum(
+            self.view.GetColumn(column).GetWidth() or width
+            for column, width in self._widths.items()
             if column != QueueModel.STATUS
         )
         # Leave some space for the vertical scrollbar
@@ -322,7 +363,7 @@ class QueuePanel(wx.Panel):
     def update_detail(self) -> None:
         """Show the detail only for one item with a message."""
         selection = self.get_selection()
-        message = selection[0].error_message if len(selection) == 1 else ""
+        message = translate(selection[0].error_message) if len(selection) == 1 else ""
 
         if message:
             # Don't lose the selection of the text

@@ -1,6 +1,7 @@
 """Contains test cases for the optionsmanager.py module."""
 
 import json
+import os
 import sys
 import tempfile
 import unittest
@@ -100,6 +101,34 @@ class TestLoadFromFile(unittest.TestCase):
         )
         self.assertEqual(options["main_win_size"], self.defaults["main_win_size"])
 
+    def test_migration_keeps_the_other_options(self):
+        settings = {
+            "schema_version": 1,
+            "selected_format": "mp3",
+            "proxy": "http://localhost",
+            "retries": 3,
+            "workers_number": 0,  # Invalid
+            "from_a_fork": {"a": [1]},  # Unknown
+        }
+        options = self.load(settings)
+        expected = {
+            **self.defaults,
+            "schema_version": 2,
+            "preset": "mp3",
+            "selected_format": "mp3",
+            "proxy": "http://localhost",
+            "retries": 3,
+            "from_a_fork": {"a": [1]},
+        }
+        self.assertEqual(options, expected)
+
+        # The migrated file is not migrated again
+        OptionsManager(self.config_path).save_to_file()
+        saved = json.loads(self.settings.read_text(encoding="utf-8"))
+        self.assertEqual(saved["schema_version"], 2)
+        self.assertEqual(saved["from_a_fork"], {"a": [1]})
+        self.assertEqual(OptionsManager(self.config_path).options, expected)
+
     def test_current_version_is_not_migrated(self):
         options = self.load(
             {"schema_version": 2, "selected_format": "mp3", "main_win_size": "900/700"}
@@ -124,6 +153,46 @@ class TestLoadFromFile(unittest.TestCase):
                 )
                 backup = Path(f"{self.settings}.bak")
                 self.assertEqual(backup.read_bytes(), content)
+
+    def test_recovery_of_a_damaged_file(self):
+        """The copy survives when the new settings are saved."""
+        self.settings.write_bytes(b'{"proxy": "x"')
+        manager = OptionsManager(self.config_path)
+        manager.options["retries"] = 7
+        manager.save_to_file()
+
+        self.assertEqual(OptionsManager(self.config_path).options["retries"], 7)
+        self.assertEqual(Path(f"{self.settings}.bak").read_bytes(), b'{"proxy": "x"')
+
+    def test_failed_save_keeps_the_file(self):
+        manager = OptionsManager(self.config_path)
+        manager.save_to_file()
+        content = self.settings.read_bytes()
+
+        manager.options["proxy"] = "http://new"
+        with mock.patch(
+            "youtube_dl_gui.optionsmanager.os.replace", side_effect=OSError("full")
+        ), self.assertRaises(OSError):
+            manager.save_to_file()
+
+        manager.options["proxy"] = object()  # It's not possible to serialize it
+        with self.assertRaises(TypeError):
+            manager.save_to_file()
+
+        self.assertEqual(self.settings.read_bytes(), content)
+        self.assertEqual(list(Path(self.config_path).iterdir()), [self.settings])
+
+    @unittest.skipIf(os.name == "nt", "Links need privileges")
+    def test_save_keeps_links_and_permissions(self):
+        target = Path(self.config_path, "dotfiles.json")
+        target.write_text("{}", encoding="utf-8")
+        target.chmod(0o600)
+        self.settings.symlink_to(target)
+        OptionsManager(self.config_path).save_to_file()
+
+        self.assertTrue(self.settings.is_symlink())
+        self.assertIn("schema_version", json.loads(target.read_text(encoding="utf-8")))
+        self.assertEqual(target.stat().st_mode & 0o777, 0o600)
 
 
 def main():

@@ -119,7 +119,13 @@ class BaseApp(wx.App):
             if self.locale.IsOk():
                 self.locale.AddCatalog(__packagename__)
         else:
+            # The system does not have the locale (e.g. a minimal Linux), the
+            # translations don't need it
             self.locale = None
+            translations = wx.Translations()
+            translations.SetLanguage(lang)
+            translations.AddCatalog(__packagename__)
+            wx.Translations.Set(translations)
 
 
 # BaseApp and MainFrame

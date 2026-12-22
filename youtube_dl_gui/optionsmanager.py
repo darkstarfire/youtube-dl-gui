@@ -399,9 +399,24 @@ class OptionsManager:
         """Save options to settings file."""
         check_path(self.config_path)
 
-        with open(self.settings_file, "w") as settings_file:
-            options = self._get_options()
-            json.dump(options, settings_file, indent=4, separators=(",", ": "))
+        content = json.dumps(self._get_options(), indent=4, separators=(",", ": "))
+
+        # Never leave half of a file. The settings can be a link to other file
+        settings_path = os.path.realpath(self.settings_file)
+        temp_path = f"{settings_path}.tmp"
+
+        try:
+            with open(temp_path, "w", encoding="utf-8") as settings_file:
+                settings_file.write(content)
+
+            with contextlib.suppress(FileNotFoundError):
+                shutil.copymode(settings_path, temp_path)
+
+            os.replace(temp_path, settings_path)
+        except OSError:
+            with contextlib.suppress(OSError):
+                os.remove(temp_path)
+            raise
 
     # noinspection PyPep8Naming
     def _get_valid_options(self, settings: dict[str, Any]) -> dict[str, Any]:

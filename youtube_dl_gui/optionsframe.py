@@ -13,7 +13,7 @@ from .ffmpegmanager import FFMPEG_BIN, get_install_size
 from .flagart import catalog
 from .formats import AUDIO_FORMATS, OUTPUT_FORMATS
 from .labels import get_preset_labels
-from .panels import EXTRA, LARGE, MEDIUM, SMALL
+from .panels import EXTRA, LARGE, MEDIUM, SMALL, show_menu_below
 from .parsers import preview_filename
 from .utils import IS_WINDOWS, YOUTUBEDL_BIN, YTDLP_BIN, open_file
 from .widgets import MessageDialog
@@ -43,12 +43,13 @@ class Page(wx.ScrolledWindow):
         self.options: list[str] = []
         self._loaders: list[Callable[[Options], None]] = []
         self._savers: list[Callable[[Options], None]] = []
+        self._labels: list[wx.StaticText] = []
 
         self._sizer = wx.BoxSizer(wx.VERTICAL)
         border = wx.BoxSizer(wx.VERTICAL)
         border.Add(self._sizer, 1, wx.EXPAND | wx.ALL, self.FromDIP(EXTRA))
         self.SetSizer(border)
-        self.SetScrollRate(0, self.FromDIP(MEDIUM))
+        self.SetScrollRate(self.FromDIP(MEDIUM), self.FromDIP(MEDIUM))
 
     def load(self, options: Options) -> None:
         for loader in self._loaders:
@@ -58,6 +59,21 @@ class Page(wx.ScrolledWindow):
     def save(self, options: Options) -> None:
         for saver in self._savers:
             saver(options)
+
+    def align_labels(self) -> int:
+        """Give all the labels the width of the longest one.
+
+        Returns:
+            Width needed to show the page without scrolling it.
+
+        """
+        if self._labels:
+            width = max(label.GetBestSize().width for label in self._labels)
+
+            for label in self._labels:
+                label.SetMinSize(wx.Size(width, -1))
+
+        return self.GetSizer().GetMinSize().width
 
     def refresh(self) -> None:
         """Update the controls that depend on the value of other controls."""
@@ -79,8 +95,13 @@ class Page(wx.ScrolledWindow):
         top = self.FromDIP(EXTRA) if self._sizer.GetItemCount() else 0
         self._sizer.Add(text, 0, wx.TOP, top)
 
-    def add_note(self, label: str) -> wx.StaticText:
+    def add_note(self, label: str, can_be_long: bool = False) -> wx.StaticText:
+        """Add a text. If it can be long (e.g. a path) it does not widen the page."""
         text = wx.StaticText(self, label=label, style=wx.ST_ELLIPSIZE_MIDDLE)
+
+        if can_be_long:
+            text.SetMinSize(wx.Size(1, -1))
+
         self._sizer.Add(text, 0, wx.EXPAND | wx.TOP, self.FromDIP(SMALL))
         return text
 
@@ -88,11 +109,17 @@ class Page(wx.ScrolledWindow):
         """Add a label with its controls, the first control uses all the space."""
         row = wx.BoxSizer(wx.HORIZONTAL)
         text = wx.StaticText(self, label=label)
-        text.SetMinSize(self.FromDIP(wx.Size(150, -1)))
+        self._labels.append(text)
         row.Add(text, 0, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, self.FromDIP(MEDIUM))
 
         # The best size of a wx.Choice depends on its longest label
-        controls[0].SetMinSize(self.FromDIP(wx.Size(120, -1)))
+        width = self.FromDIP(120)
+
+        if isinstance(controls[0], wx.Choice):
+            best_width = controls[0].GetBestSize().width
+            width = min(max(width, best_width), self.FromDIP(300))
+
+        controls[0].SetMinSize(wx.Size(width, -1))
 
         for index, control in enumerate(controls):
             if index:
@@ -254,7 +281,7 @@ class FilesPage(Page):
         self.ascii = self.add_check(
             "restrict_filenames", _("Restrict filenames to ASCII")
         )
-        self.preview = self.add_note("")
+        self.preview = self.add_note("", can_be_long=True)
 
         self.add_section(_("Modification date"))
         self.add_check("nomtime", _("Use the download date instead of the video date"))
@@ -276,10 +303,7 @@ class FilesPage(Page):
                     wx.EVT_MENU, lambda _event, field=field: self.add_field(field), item
                 )
 
-        self.field_button.PopupMenu(
-            menu, wx.Point(0, self.field_button.GetSize().height)
-        )
-        menu.Destroy()
+        show_menu_below(self.field_button, menu)
 
     def add_field(self, field: str) -> None:
         template = self.template.GetValue()
@@ -347,7 +371,8 @@ class FormatsPage(Page):
         )
         ffmpeg = dialog.requirements.ffmpeg if dialog.requirements else None
         self.add_note(
-            _("In use: {0}").format(ffmpeg.ffmpeg if ffmpeg else _("not found"))
+            _("In use: {0}").format(ffmpeg.ffmpeg if ffmpeg else _("not found")),
+            can_be_long=True,
         )
         self.install_button = self.create_button(
             _("Install or update FFmpeg"),
@@ -586,9 +611,26 @@ class PreferencesDialog(wx.Dialog):
             buttons, 0, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.BOTTOM, self.FromDIP(LARGE)
         )
         self.SetSizer(sizer)
-        self.SetMinSize(self.FromDIP(wx.Size(*self.MIN_SIZE)))
+        self._set_min_size()
         dark_mode(self, opt_manager.options["dark_mode"])
         self.CentreOnParent()
+
+    def _set_min_size(self) -> None:
+        """Show the longest page without cutting its texts, if the screen allows it."""
+        page_width = max(page.align_labels() for page in self.pages)
+        # The pages also have a vertical scrollbar
+        scrollbar = max(wx.SystemSettings.GetMetric(wx.SYS_VSCROLL_X, self), 0)
+        list_width = self.book.GetListView().GetBestSize().width
+        width = page_width + scrollbar + list_width + self.FromDIP(EXTRA + LARGE)
+
+        min_size = self.FromDIP(wx.Size(*self.MIN_SIZE))
+        min_size.IncTo(wx.Size(width, -1))
+        min_size.DecTo(wx.GetClientDisplayRect().GetSize())
+        self.SetMinSize(min_size)
+
+        size = self.GetSize()
+        size.IncTo(min_size)
+        self.SetSize(size)
 
     def accept(self, action: str | None = None) -> None:
         """Change the options and close the dialog."""

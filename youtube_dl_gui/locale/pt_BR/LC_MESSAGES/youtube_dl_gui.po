@@ -1114,3 +1114,55 @@ msgstr "Parar tudo"
 #: youtube_dl_gui/panels.py
 msgid "Start queue"
 msgstr "Iniciar fila"
+
+#: youtube_dl_gui/binaries.py
+msgid "There is no SHA256 for {0}"
+msgstr "Não há SHA256 para {0}"
+
+#: youtube_dl_gui/binaries.py
+msgid "Insecure download URL: {0}"
+msgstr "URL de download insegura: {0}"
+
+#: youtube_dl_gui/binaries.py
+msgid "Wrong SHA256 for {0}: expected {1}, got {2}"
+msgstr "SHA256 incorreto de {0}: esperado {1}, obtido {2}"
+
+#: youtube_dl_gui/binaries.py
+msgid "Unsafe path in archive: {0}"
+msgstr "Caminho inseguro no arquivo compactado: {0}"
+
+#: youtube_dl_gui/binaries.py
+msgid "{0} does not have: {1}"
+msgstr "{0} não contém: {1}"
+
+#: youtube_dl_gui/binaries.py
+msgid "Failed to extract {0}: {1}"
+msgstr "Falha ao extrair {0}: {1}"
+
+#: youtube_dl_gui/binaries.py
+msgid "Download cancelled"
+msgstr "Download cancelado"
+
+#: youtube_dl_gui/downloaders.py
+msgid "Child process exited with non-zero code: {0}"
+msgstr "O programa de download terminou com o código de erro {0}"
+
+#: youtube_dl_gui/downloaders.py
+msgid "Failed to start CLI Backend: {0}"
+msgstr "Falha ao iniciar o programa de download: {0}"
+
+#: youtube_dl_gui/ffmpegmanager.py
+msgid "There are no FFmpeg builds for {0} {1}. Please install FFmpeg"
+msgstr "Não há FFmpeg pronto para {0} {1}. Instale o FFmpeg manualmente"
+
+#: youtube_dl_gui/ffmpegmanager.py
+msgid "The downloaded FFmpeg does not work on this system"
+msgstr "O FFmpeg baixado não funciona neste sistema"
+
+#: youtube_dl_gui/mainframe.py
+msgid "see AUTHORS file for the complete list."
+msgstr "veja a lista completa no arquivo AUTHORS."
+
+#: youtube_dl_gui/updatemanager.py
+msgid "The latest release does not have {0}"
+msgstr "A versão mais recente não contém {0}"

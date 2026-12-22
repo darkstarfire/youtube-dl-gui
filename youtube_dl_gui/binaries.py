@@ -20,6 +20,8 @@ from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import IO, Any, Callable, Iterable, Iterator
 from urllib.request import Request, urlopen
 
+from .utils import IS_WINDOWS, Message, _
+
 CHUNK_SIZE = 1024 * 256
 DOWNLOAD_TIMEOUT = 30  # Seconds without receiving data
 # Some servers reject the default user agent of Python
@@ -31,7 +33,16 @@ CancelHook = Callable[[], bool]
 
 
 class BinaryError(Exception):
-    """Base class for the errors of this module."""
+    """Base class for the errors of this module.
+
+    Args:
+        text, *values: Check the Message description.
+
+    """
+
+    def __init__(self, text: str, *values: Any):
+        self.message = Message(text, *values)
+        super().__init__(self.message)
 
 
 class ChecksumError(BinaryError):
@@ -68,7 +79,7 @@ def _open_url(url: str) -> Any:
     # urlopen follows the redirections, even the ones that drop the encryption
     if not response.geturl().startswith("https://"):
         response.close()
-        raise BinaryError(f"Insecure download URL: {response.geturl()}")
+        raise BinaryError(_("Insecure download URL: {0}"), response.geturl())
 
     return response
 
@@ -79,7 +90,7 @@ def fetch(url: str) -> bytes:
         with _open_url(url) as response:
             return response.read()
     except (OSError, HTTPException) as error:
-        raise BinaryError(f"{url}: {error}") from error
+        raise BinaryError("{0}: {1}", url, error) from error
 
 
 def download(
@@ -101,7 +112,7 @@ def download(
 
             for chunk in iter(lambda: response.read(CHUNK_SIZE), b""):
                 if cancelled is not None and cancelled():
-                    raise CancelledError("Download cancelled")
+                    raise CancelledError(_("Download cancelled"))
 
                 dest_file.write(chunk)
                 downloaded += len(chunk)
@@ -111,7 +122,7 @@ def download(
 
             return response.geturl()
     except (OSError, HTTPException) as error:
-        raise BinaryError(f"{url}: {error}") from error
+        raise BinaryError("{0}: {1}", url, error) from error
 
 
 def find_checksum(checksums: str, filename: str) -> str:
@@ -127,7 +138,7 @@ def find_checksum(checksums: str, filename: str) -> str:
         if match and PurePosixPath(match[2]).name == filename:
             return match[1].lower()
 
-    raise ChecksumError(f"There is no SHA256 for {filename}")
+    raise ChecksumError(_("There is no SHA256 for {0}"), filename)
 
 
 def get_sha256(path: Path) -> str:
@@ -147,13 +158,16 @@ def verify_sha256(path: Path, expected: str) -> None:
 
     if current != expected.lower():
         raise ChecksumError(
-            f"Wrong SHA256 for {path.name}: expected {expected}, got {current}"
+            _("Wrong SHA256 for {0}: expected {1}, got {2}"),
+            path.name,
+            expected,
+            current,
         )
 
 
 def make_executable(path: Path) -> None:
     """Allow everyone to read and execute the file. Does nothing on Windows."""
-    if os.name != "nt":
+    if not IS_WINDOWS:
         path.chmod(
             stat.S_IRWXU | stat.S_IRGRP | stat.S_IXGRP | stat.S_IROTH | stat.S_IXOTH
         )
@@ -170,7 +184,7 @@ def _check_member_name(name: str) -> None:
         or PurePosixPath(name).is_absolute()
         or ".." in windows_path.parts
     ):
-        raise UnsafeArchiveError(f"Unsafe path in archive: {name}")
+        raise UnsafeArchiveError(_("Unsafe path in archive: {0}"), name)
 
 
 def extract_files(
@@ -247,14 +261,18 @@ def extract_files(
         tarfile.TarError,
         zipfile.BadZipFile,
     ) as err:
-        raise BinaryError(f"Failed to extract {archive.name}: {err}") from err
+        raise BinaryError(_("Failed to extract {0}: {1}"), archive.name, err) from err
     except Exception as err:
         # lzma and zlib have their own errors and they are optional modules
         if type(err).__module__ in ("_lzma", "lzma", "zlib"):
-            raise BinaryError(f"Failed to extract {archive.name}: {err}") from err
+            raise BinaryError(
+                _("Failed to extract {0}: {1}"), archive.name, err
+            ) from err
         raise
 
     if pending:
-        raise BinaryError(f"{archive.name} does not have: {', '.join(sorted(pending))}")
+        raise BinaryError(
+            _("{0} does not have: {1}"), archive.name, ", ".join(sorted(pending))
+        )
 
     return extracted

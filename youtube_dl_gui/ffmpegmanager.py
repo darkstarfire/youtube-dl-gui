@@ -29,7 +29,7 @@ from .binaries import (
     temporary_directory,
     verify_sha256,
 )
-from .utils import IS_WINDOWS, get_data_path
+from .utils import IS_WINDOWS, _, get_data_path
 
 FFMPEG_BIN = "ffmpeg.exe" if IS_WINDOWS else "ffmpeg"
 FFPROBE_BIN = "ffprobe.exe" if IS_WINDOWS else "ffprobe"
@@ -188,7 +188,9 @@ def get_archives(system: str = "", machine: str = "") -> tuple[Archive, ...]:
         )
 
     raise UnsupportedPlatformError(
-        f"There are no FFmpeg builds for {system} {architecture}. Please install FFmpeg"
+        _("There are no FFmpeg builds for {0} {1}. Please install FFmpeg"),
+        system,
+        architecture,
     )
 
 
@@ -333,10 +335,12 @@ def install_ffmpeg(
                 path.unlink()
 
             if _find_in_directory(new_dir, FFmpegLocation.MANAGED) is None:
-                raise BinaryError("The downloaded FFmpeg does not work on this system")
+                raise BinaryError(
+                    _("The downloaded FFmpeg does not work on this system")
+                )
 
             _replace_directory(new_dir, managed_dir, temp_dir / "old")
     except OSError as error:
-        raise BinaryError(f"Failed to install FFmpeg: {error}") from error
+        raise BinaryError(str(error)) from error
 
     return FFmpegLocation(managed_dir / FFMPEG_BIN, FFmpegLocation.MANAGED)

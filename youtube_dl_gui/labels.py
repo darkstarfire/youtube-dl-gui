@@ -7,8 +7,18 @@ import wx
 
 from .models import DownloadItem, DownloadResult, DownloadState
 from .presets import CUSTOM
+from .utils import Message
 
 _: Callable[[str], str] = wx.GetTranslation
+
+
+def translate(message: str) -> str:
+    """Translate the messages of the backend. The CLI Backend ones are in English."""
+    if not isinstance(message, Message):
+        return message
+
+    text = _(message.text)
+    return text.format(*message.values) if message.values else text
 
 
 def get_state_label(state: DownloadState) -> str:
@@ -25,13 +35,17 @@ def get_state_label(state: DownloadState) -> str:
     }[state]
 
 
-def get_status(item: DownloadItem) -> str:
-    """Return the text for the status column."""
-    result = {
+def get_result_labels() -> dict[DownloadResult, str]:
+    return {
         DownloadResult.WARNING: _("Completed with warnings"),
         DownloadResult.ALREADY_DOWNLOADED: _("Already downloaded"),
         DownloadResult.FILESIZE_ABORT: _("Filesize out of limits"),
-    }.get(item.result)
+    }
+
+
+def get_status(item: DownloadItem) -> str:
+    """Return the text for the status column."""
+    result = get_result_labels().get(item.result)
     label = result if result and item.state.is_finished else get_state_label(item.state)
 
     if item.state is DownloadState.FAILED:

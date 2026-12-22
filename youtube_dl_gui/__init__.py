@@ -19,7 +19,8 @@ from .version import __version__
 
 if sys.platform == "linux":
     if os.environ.get("WAYLAND_DISPLAY"):
-        os.environ["GDK_BACKEND"] = "x11"
+        # The user can select the native backend with GDK_BACKEND=wayland
+        os.environ.setdefault("GDK_BACKEND", "x11")
 
     if not os.path.exists(os.environ.get("SSL_CERT_DIR", "")):
         os.environ["SSL_CERT_DIR"] = "/etc/ssl/certs:/usr/local/ssl/certs"

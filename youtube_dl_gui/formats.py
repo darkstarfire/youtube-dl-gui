@@ -1,10 +1,6 @@
 from __future__ import annotations
 
-
-def _(message: str) -> str:
-    """Mark the message for gettext. The user interface translates it."""
-    return message
-
+from .utils import _
 
 OUTPUT_FORMATS: dict[str, str] = {
     "0": _("ID"),

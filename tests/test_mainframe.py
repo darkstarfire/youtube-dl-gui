@@ -12,7 +12,7 @@ sys.path.insert(0, str(PATH.parent))
 
 from tests.wtc import WidgetTestCase
 
-from youtube_dl_gui import mainframe
+from youtube_dl_gui import labels, mainframe
 from youtube_dl_gui.controller import QueueController
 from youtube_dl_gui.events import (
     Component,
@@ -32,6 +32,7 @@ from youtube_dl_gui.models import (
 from youtube_dl_gui.optionsframe import PreferencesDialog
 from youtube_dl_gui.optionsmanager import OptionsManager
 from youtube_dl_gui.panels import QueueModel
+from youtube_dl_gui.utils import Message
 
 FFMPEG = FFmpegLocation(Path("ffmpeg"), FFmpegLocation.SYSTEM)
 
@@ -279,6 +280,30 @@ class TestMainFrame(OptionsTestCase):
             self.assertFalse(press(wx.WXK_DELETE))
         self._remove.assert_called_once()
         self.assertTrue(press(wx.WXK_RETURN))
+
+    def test_close_when_the_options_cannot_be_saved(self):
+        with mock.patch.object(
+            self.opt_manager, "save_to_file", side_effect=OSError("full")
+        ), mock.patch.object(self.window, "Destroy") as mock_destroy:
+            with self.assertRaises(OSError):
+                self.window.close()
+        mock_destroy.assert_called_once()
+
+    def test_backend_messages_are_translated(self):
+        def translate(text):
+            return {"Failed: {0}": "Falhou: {0}"}.get(text, text)
+
+        (item,) = self.add("a")
+        with mock.patch.object(labels, "_", translate):
+            for message, expected in (
+                (Message("Failed: {0}", "{x}"), "Falhou: {x}"),
+                ("Failed: {0}", "Failed: {0}"),  # Output of the CLI Backend
+            ):
+                item.apply(DownloadUpdate(DownloadState.FAILED, error_message=message))
+                self.select(item)
+                self.assertEqual(
+                    self.window.queue_panel.detail_text.GetValue(), expected
+                )
 
     def test_options_are_saved(self):
         self.window.add_panel.set_preset("720p")

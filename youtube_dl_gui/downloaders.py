@@ -20,7 +20,7 @@ from typing import IO, Callable
 
 from .adapters import BackendAdapter, get_adapter
 from .models import DownloadResult, DownloadState, DownloadUpdate
-from .utils import IS_WINDOWS, get_encoding
+from .utils import IS_WINDOWS, Message, _, get_encoding
 
 # Tags printed by the CLI Backends while they work on an already downloaded file.
 # youtube-dl uses the tool name, yt-dlp uses the name of the post processor.
@@ -335,7 +335,7 @@ class YoutubeDLDownloader:
         if exit_code in (0, self.LIMIT_REACHED_EXIT_CODE):
             return
 
-        message = f"Child process exited with non-zero code: {exit_code}"
+        message = Message(_("Child process exited with non-zero code: {0}"), exit_code)
         self._log(message)
         self._error_message = self._error_message or message
 
@@ -487,7 +487,7 @@ class YoutubeDLDownloader:
             creationflags=0,
         )
 
-        if os.name == "nt":
+        if IS_WINDOWS:
             # Hide subprocess window
             info = subprocess.STARTUPINFO()  # type: ignore[attr-defined]
             info.dwFlags |= subprocess.STARTF_USESHOWWINDOW  # type: ignore[attr-defined]
@@ -502,7 +502,7 @@ class YoutubeDLDownloader:
         except (ValueError, OSError) as error:
             self._log(f"Failed to start process: {cmd}")
             self._log(str(error))
-            self._error_message = f"Failed to start CLI Backend: {error}"
+            self._error_message = Message(_("Failed to start CLI Backend: {0}"), error)
             self._set_returncode(self.ERROR)
 
 

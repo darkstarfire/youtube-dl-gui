@@ -1069,6 +1069,45 @@ class TestYoutubeDLDownloader(unittest.TestCase):
         )
         downloader._proc.kill.assert_not_called()
 
+    def test_stop_when_taskkill_fails(self):
+        for error in (
+            OSError("missing"),
+            downloaders.subprocess.TimeoutExpired("taskkill", 10),
+        ):
+            downloader = self.create_downloader()
+            downloader._proc = mock.Mock(pid=42)
+            downloader._proc.poll.return_value = None
+
+            with self.subTest(error=error), mock.patch.object(
+                downloaders, "IS_WINDOWS", True
+            ), mock.patch.object(downloaders.subprocess, "run", side_effect=error):
+                downloader.stop()
+                downloader._proc.kill.assert_called_once()
+
+    def test_process_group(self):
+        """The children can only be killed if the process has its own group."""
+        for is_windows in (True, False):
+            downloader = self.create_downloader()
+
+            with self.subTest(is_windows=is_windows), mock.patch.object(
+                downloaders, "IS_WINDOWS", is_windows
+            ), mock.patch.multiple(
+                downloaders.subprocess,
+                create=True,
+                Popen=mock.DEFAULT,
+                STARTUPINFO=mock.Mock(return_value=mock.Mock(dwFlags=0)),
+                STARTF_USESHOWWINDOW=1,
+                SW_HIDE=0,
+                CREATE_NEW_PROCESS_GROUP=512,
+            ) as mocks:
+                downloader._create_process(["backend"])
+                kwargs = mocks["Popen"].call_args[1]
+                downloader._proc = None
+
+            self.assertEqual(kwargs["creationflags"], 512 if is_windows else 0)
+            self.assertEqual(kwargs.get("start_new_session", False), not is_windows)
+            self.assertEqual(kwargs["startupinfo"] is not None, is_windows)
+
 
 def main():
     unittest.main()

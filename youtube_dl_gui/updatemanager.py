@@ -34,10 +34,15 @@ from .events import (
     ignore_event,
 )
 from .ffmpegmanager import find_ffmpeg, install_ffmpeg
-from .utils import YOUTUBEDL_BIN, YTDLP_BIN, check_path, get_backend_path
+from .utils import YOUTUBEDL_BIN, YTDLP_BIN, _, check_path, get_backend_path
 
 if TYPE_CHECKING:
     from .optionsmanager import OptionsManager
+
+
+def get_message(error: Exception) -> str:
+    """Return the message of the error, keeping the ones that can be translated."""
+    return error.message if isinstance(error, BinaryError) else str(error)
 
 
 class UpdateThread(Thread):
@@ -124,7 +129,9 @@ class UpdateThread(Thread):
         }
 
         if self.cli_backend not in assets:
-            raise BinaryError(f"The latest release does not have {self.cli_backend}")
+            raise BinaryError(
+                _("The latest release does not have {0}"), self.cli_backend
+            )
 
         asset = assets[self.cli_backend]
         digest: str = asset.get("digest") or ""
@@ -135,7 +142,7 @@ class UpdateThread(Thread):
             checksums_url = assets[self.CHECKSUMS_FILENAME]["browser_download_url"]
             sha256 = find_checksum(fetch(checksums_url).decode(), self.cli_backend)
         else:
-            raise ChecksumError(f"There is no SHA256 for {self.cli_backend}")
+            raise ChecksumError(_("There is no SHA256 for {0}"), self.cli_backend)
 
         return asset["browser_download_url"], sha256
 
@@ -182,7 +189,7 @@ class UpdateThread(Thread):
                 self._emit(UpdateSucceeded(Component.BACKEND))
             except errors as error:
                 success = False
-                self._emit(UpdateFailed(Component.BACKEND, str(error)))
+                self._emit(UpdateFailed(Component.BACKEND, get_message(error)))
 
         # A working FFmpeg is replaced only if the user asks for it
         if success and (
@@ -191,7 +198,7 @@ class UpdateThread(Thread):
             try:
                 self._install_ffmpeg()
             except errors as error:
-                self._emit(UpdateFailed(Component.FFMPEG, str(error)))
+                self._emit(UpdateFailed(Component.FFMPEG, get_message(error)))
 
         if not self.quiet:
             self._emit(UpdateFinished())

@@ -36,6 +36,32 @@ locale_getdefaultlocale = locale.getdefaultlocale
 locale_getpreferredencoding = locale.getpreferredencoding
 
 
+def _(message: str) -> str:
+    """Mark the message for gettext. The user interface translates it."""
+    return message
+
+
+class Message(str):
+    """English message for the logs that the user interface can translate.
+
+    Attributes:
+        text: Message for gettext, with a {0} for each value.
+
+        values: Values for the message.
+
+    """
+
+    text: str
+    values: tuple[Any, ...]
+
+    def __new__(cls, text: str, *values: Any) -> Message:
+        # A message without values can have any character
+        message = super().__new__(cls, text.format(*values) if values else text)
+        message.text = text
+        message.values = values
+        return message
+
+
 def get_encoding() -> str:
     """Return system encoding, elsese utf-8"""
     try:
@@ -120,7 +146,7 @@ def get_config_path() -> str:
     """
     ytdlg_path: str = ""
 
-    if os.name == "nt":
+    if IS_WINDOWS:
         ytdlg_path = os.getenv("APPDATA", "")
     else:
         ytdlg_path = str(Path().home() / Path(".config"))
@@ -221,7 +247,7 @@ def get_data_path() -> str:
     """
     home = Path.home()
 
-    if os.name == "nt":
+    if IS_WINDOWS:
         data_path = os.getenv("LOCALAPPDATA") or home / "AppData" / "Local"
     elif sys.platform == "darwin":
         data_path = home / "Library" / "Application Support"
