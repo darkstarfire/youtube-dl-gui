@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING
 from .downloaders import YoutubeDLDownloader
 from .events import EventSink, ItemChanged, QueueFinished, QueueStopping, ignore_event
 from .ffmpegmanager import find_ffmpeg
+from .jsruntime import add_js_runtime, get_js_runtime_options
 from .models import DownloadItem, DownloadList, DownloadState, DownloadUpdate
 from .updatemanager import UpdateThread
 from .utils import get_backend_path
@@ -85,11 +86,12 @@ class DownloadManager(Thread):
             self._check_binaries()
 
         ffmpeg = find_ffmpeg(self.opt_manager.options.get("ffmpeg_path", ""))
+        js_options = get_js_runtime_options(get_backend_path(self.opt_manager.options))
         start_time = time.monotonic()
 
         # TODO: Use threading.Condition
         while self._running:
-            if not self._start_next(ffmpeg) and self._jobs_done():
+            if not self._start_next(ffmpeg, js_options) and self._jobs_done():
                 break
 
             time.sleep(self.WAIT_TIME)
@@ -108,7 +110,7 @@ class DownloadManager(Thread):
             )
         )
 
-    def _start_next(self, ffmpeg) -> bool:
+    def _start_next(self, ffmpeg, js_options: list[str]) -> bool:
         """Download the next item if there is a free worker.
 
         Returns:
@@ -130,7 +132,7 @@ class DownloadManager(Thread):
                 item.object_id, DownloadState.PREPARING, DownloadState.QUEUED
             ):
                 self._emit(ItemChanged(item.object_id))
-                options = item.options
+                options = add_js_runtime(item.options, js_options)
 
                 if ffmpeg is not None:
                     options = ffmpeg.add_to_options(options)

@@ -202,6 +202,8 @@ class TestWorker(unittest.TestCase):
 class TestCheckBinaries(unittest.TestCase):
     """Test case for the download of the missing binaries."""
 
+    js_options: list = []
+
     def run_manager(
         self, backend_exists: bool, ffmpeg, install_ffmpeg: bool = False, **options
     ):
@@ -220,7 +222,11 @@ class TestCheckBinaries(unittest.TestCase):
 
         with mock.patch(f"{module}.Worker") as mock_worker, mock.patch(
             f"{module}.UpdateThread"
-        ) as mock_update, mock.patch(f"{module}.find_ffmpeg", return_value=ffmpeg):
+        ) as mock_update, mock.patch(
+            f"{module}.find_ffmpeg", return_value=ffmpeg
+        ), mock.patch(
+            f"{module}.get_js_runtime_options", return_value=self.js_options
+        ):
             worker = mock_worker.return_value
             worker.successful = 0
             worker.download.side_effect = lambda item, _options: dwl_list.change_state(
@@ -244,6 +250,11 @@ class TestCheckBinaries(unittest.TestCase):
         mock_update, options = self.run_manager(True, self.ffmpeg)
         mock_update.assert_not_called()
         self.assertEqual(options, ["-i", "--ffmpeg-location", "ffmpeg"])
+
+    def test_js_runtime(self):
+        self.js_options = ["--js-runtimes", "node:/bin/node"]
+        _update, options = self.run_manager(True, None)
+        self.assertEqual(options, ["-i", *self.js_options])
 
     def test_missing_backend(self):
         mock_update, _ = self.run_manager(False, self.ffmpeg)

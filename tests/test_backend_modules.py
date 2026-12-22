@@ -31,6 +31,7 @@ BACKEND_MODULES = (
     "events",
     "ffmpegmanager",
     "formats",
+    "jsruntime",
     "logmanager",
     "models",
     "optionsmanager",
