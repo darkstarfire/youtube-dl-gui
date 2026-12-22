@@ -7,6 +7,7 @@ from pathlib import Path
 PATH = Path(__file__).parent
 sys.path.insert(0, str(PATH.parent))
 
+from youtube_dl_gui.downloaders import extract_data
 from youtube_dl_gui.downloadmanager import DownloadItem
 
 HOME = Path("/home/user")
@@ -70,6 +71,36 @@ class TestGetFiles(unittest.TestCase):
 
     def test_get_files_no_data(self):
         self.assertEqual(self.ditem.get_files(), [])
+
+
+class TestYtdlpDownload(unittest.TestCase):
+    """Feed a DownloadItem with the lines printed by yt-dlp."""
+
+    def test_merged_file_is_the_last_one(self):
+        ditem = DownloadItem("url", [])
+
+        for line in (
+            "[download] Destination: clip.f137.mp4",
+            "[download] 100% of    1.00MiB in 00:00:00 at 7.00MiB/s",
+            "[download] Destination: clip.f140.m4a",
+            "[download] 100% of    1.00MiB in 00:00:00 at 7.00MiB/s",
+            '[Merger] Merging formats into "clip.mp4"',
+            "Deleting original file clip.f140.m4a (pass -k to keep)",
+        ):
+            ditem.update_stats(extract_data(line))
+
+        self.assertEqual(ditem.stage, "Active")
+        self.assertEqual(ditem.progress_stats["status"], "Post Processing")
+        self.assertEqual(ditem.progress_stats["filesize"], "2.00MiB")
+        self.assertEqual(ditem.get_files()[-1], "clip.mp4")
+
+    def test_error_message(self):
+        ditem = DownloadItem("url", [])
+        ditem.update_stats({"status": "Error", "error_message": "Private video"})
+        self.assertEqual(ditem.error_message, "Private video")
+
+        ditem.reset()
+        self.assertEqual(ditem.error_message, "")
 
 
 class TestItemComparison(unittest.TestCase):

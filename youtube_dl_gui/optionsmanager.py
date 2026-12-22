@@ -1,12 +1,14 @@
 """yt-dlg module to handle settings. """
 from __future__ import annotations
 
+import contextlib
 import json
 import os
+import shutil
 from pathlib import Path
 from typing import Any
 
-from .formats import FORMATS, OUTPUT_FORMATS
+from .formats import AUDIO_FORMATS, FORMATS, OUTPUT_FORMATS, VIDEO_FORMATS
 from .utils import YTDLP_BIN, check_path, decode_tuple, encode_tuple, get_default_lang
 
 
@@ -40,6 +42,7 @@ class OptionsManager:
     SENSITIVE_KEYS = ("sudo_password", "password", "video_password")
     MAIN_WIN_SIZE = (740, 490)
     OPTS_WIN_SIZE = (640, 490)
+    MIN_FRAME_SIZE = 100
 
     def __init__(self, config_path: str):
         self.config_path: str = config_path
@@ -188,11 +191,11 @@ class OptionsManager:
 
             main_win_size (tuple): Main window size (width, height).
                 If window becomes to small the program will reset its size.
-                See _settings_are_valid method MIN_FRAME_SIZE.
+                See MIN_FRAME_SIZE.
 
             opts_win_size (tuple): Options window size (width, height).
                 If window becomes to small the program will reset its size.
-                See _settings_are_valid method MIN_FRAME_SIZE.
+                See MIN_FRAME_SIZE.
 
             save_path_dirs (list): List that contains temporary save paths.
 
@@ -322,20 +325,35 @@ class OptionsManager:
             self.options["youtubedl_path"] = new_path
 
     def load_from_file(self) -> None:
-        """Load options from settings file."""
+        """Load options from settings file.
+
+        Every option is checked on its own. The options that are missing from
+        the file or have an invalid value keep their default value.
+
+        If the file is damaged a copy is kept next to it, because the
+        file will be overwritten the next time the options are saved.
+
+        """
         settings_path: Path = Path(self.settings_file)
 
         if not settings_path.exists():
             return
 
-        with open(settings_path) as settings_file:
-            try:
-                options: dict[str, Any] = json.load(settings_file)
+        try:
+            with open(settings_path, encoding="utf-8") as settings_file:
+                options: Any = json.load(settings_file)
+        except OSError:
+            return
+        except ValueError:
+            # Not a valid JSON or not a valid text file
+            options = None
 
-                if self._settings_are_valid(options):
-                    self.options = options
-            except json.JSONDecodeError:
-                self.load_default()
+        if not isinstance(options, dict):
+            with contextlib.suppress(OSError):
+                shutil.copyfile(settings_path, f"{settings_path}.bak")
+            return
+
+        self.options.update(self._get_valid_options(options))
 
     def save_to_file(self) -> None:
         """Save options to settings file."""
@@ -346,15 +364,16 @@ class OptionsManager:
             json.dump(options, settings_file, indent=4, separators=(",", ": "))
 
     # noinspection PyPep8Naming
-    def _settings_are_valid(self, settings_dictionary: dict[str, Any]) -> bool:
-        """Check settings.json dictionary.
+    def _get_valid_options(self, settings: dict[str, Any]) -> dict[str, Any]:
+        """Return the options of the settings.json dictionary that can be used.
 
         Args:
-            settings_dictionary (dict): Options dictionary loaded
-                from the settings file. See load_from_file() method.
+            settings (dict): Options dictionary loaded from the
+                settings file. See load_from_file() method.
 
         Returns:
-            True if settings.json dictionary is valid, else False.
+            Dictionary without the options that have an invalid value. Unknown
+            options are kept, they may belong to another version of yt-dlg.
 
         """
         VALID_VIDEO_FORMAT = (
@@ -421,23 +440,6 @@ class OptionsManager:
             "tr",
         )
 
-        MIN_FRAME_SIZE = 100
-
-        # Decode string formatted tuples back to normal tuples
-        settings_dictionary["main_win_size"] = decode_tuple(
-            settings_dictionary["main_win_size"]
-        )
-        settings_dictionary["opts_win_size"] = decode_tuple(
-            settings_dictionary["opts_win_size"]
-        )
-
-        for key in self.options:
-            if key not in settings_dictionary:
-                return False
-
-            if not isinstance(self.options[key], type(settings_dictionary[key])):
-                return False
-
         # Check if each key has a valid value
         rules_dict = {
             "video_format": FORMATS.keys(),
@@ -448,24 +450,55 @@ class OptionsManager:
             "min_filesize_unit": VALID_FILESIZE_UNIT,
             "max_filesize_unit": VALID_FILESIZE_UNIT,
             "subs_lang": VALID_SUB_LANGUAGE,
+            "selected_format": FORMATS.keys(),
         }
 
-        for key, valid_list in rules_dict.items():
-            if settings_dictionary[key] not in valid_list:
-                return False
+        # Drop only the invalid items of these lists
+        list_rules_dict = {
+            "selected_video_formats": VIDEO_FORMATS.values(),
+            "selected_audio_formats": AUDIO_FORMATS.values(),
+        }
 
-        # Check workers number value
-        if settings_dictionary["workers_number"] < 1:
-            return False
+        valid_options: dict[str, Any] = {}
 
-        # Check main-options frame size
-        for size in settings_dictionary["main_win_size"]:
-            if size < MIN_FRAME_SIZE:
-                return False
+        for key, value in settings.items():
+            if key not in self.options:
+                valid_options[key] = value
+                continue
 
-        return all(
-            size >= MIN_FRAME_SIZE for size in settings_dictionary["opts_win_size"]
-        )
+            default = self.options[key]
+
+            if key in ("main_win_size", "opts_win_size"):
+                # Decode string formatted tuples back to normal tuples
+                try:
+                    value = decode_tuple(value)
+                except (AttributeError, TypeError, ValueError):
+                    continue
+
+                if len(value) != 2 or min(value) < self.MIN_FRAME_SIZE:
+                    continue
+            elif isinstance(default, bool) and value in (0, 1):
+                value = bool(value)
+            elif type(value) is not type(default):
+                continue
+
+            if isinstance(default, list):
+                allowed = list_rules_dict.get(key)
+                value = [
+                    item
+                    for item in value
+                    if isinstance(item, str) and (allowed is None or item in allowed)
+                ]
+
+            if key in rules_dict and value not in rules_dict[key]:
+                continue
+
+            if key == "workers_number" and value < 1:
+                continue
+
+            valid_options[key] = value
+
+        return valid_options
 
     def _get_options(self) -> dict[str, Any]:
         """Return options dictionary without SENSITIVE_KEYS."""

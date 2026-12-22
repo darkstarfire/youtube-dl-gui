@@ -20,7 +20,7 @@ from .info import __appname__, __packagename__
 from .logmanager import LogManager
 from .mainframe import MainFrame
 from .optionsmanager import OptionsManager
-from .utils import YOUTUBEDL_BIN, get_config_path, get_locale_file
+from .utils import get_backend_path, get_config_path, get_locale_file
 from .version import __version__
 
 _: Callable[[str], str] = wx.GetTranslation
@@ -136,13 +136,11 @@ def main() -> int:
         print(f"{__appname__} {__version__}")
         return _error
 
-    youtubedl_path: Path = (
-        Path(opt_manager.options.get("youtubedl_path", ".")) / YOUTUBEDL_BIN
-    )
+    backend_path: Path = get_backend_path(opt_manager.options)
 
     frame.Show()
 
-    if opt_manager.options.get("disable_update", False) and not youtubedl_path.exists():
+    if opt_manager.options.get("disable_update", False) and not backend_path.exists():
         wx.MessageBox(
             _("Failed to locate CLI Backend and updates are disabled"),
             _("Error"),

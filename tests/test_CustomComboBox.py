@@ -9,7 +9,7 @@ import wx
 PATH = Path(__file__).parent
 sys.path.insert(0, str(PATH.parent))
 
-from youtube_dl_gui.widgets import ListBoxComboPopup
+from youtube_dl_gui.widgets import ExtComboBox, ListBoxComboPopup
 
 
 class TestCustomComboBox(unittest.TestCase):
@@ -116,6 +116,29 @@ class TestCustomComboBox(unittest.TestCase):
     def test_get_value(self):
         self.combobox.SetValue("value")
         self.assertEqual(self.combobox.GetValue(), "value")
+
+
+class TestExtComboBox(unittest.TestCase):
+    """Test cases for the ExtComboBox widget."""
+
+    def setUp(self) -> None:
+        self.app = wx.App()
+        self.frame = wx.Frame(None)
+        self.combobox = ExtComboBox(self.frame, 3, style=wx.CB_READONLY)
+        self.combobox.LoadMultiple(["a", "b", "c"])
+
+    def tearDown(self):
+        self.frame.Destroy()
+        del self.app
+
+    def test_set_value(self):
+        self.combobox.SetValue("b")
+        self.assertEqual(self.combobox.GetValue(), "b")
+
+    def test_set_value_not_in_list(self):
+        self.combobox.SetValue("new")
+        self.assertEqual(self.combobox.GetValue(), "new")
+        self.assertEqual(self.combobox.GetStrings(), ["b", "c", "new"])
 
 
 def main():

@@ -14,11 +14,64 @@ import signal
 import subprocess
 from pathlib import Path
 from queue import Queue
-from threading import Thread
+from threading import Event, Thread
 from time import sleep
 from typing import IO, Any, Callable
 
 from .utils import IS_WINDOWS, get_encoding
+
+# Tags printed by the CLI Backends while they work on an already downloaded file.
+# youtube-dl uses the tool name, yt-dlp uses the name of the post processor.
+POST_PROCESSOR_TAGS = frozenset(
+    (
+        # youtube-dl
+        "[ffmpeg]",
+        "[avconv]",
+        "[atomicparsley]",
+        "[metadata]",
+        "[exec]",
+        # yt-dlp
+        "[Concat]",
+        "[CopyStream]",
+        "[EmbedSubtitle]",
+        "[EmbedThumbnail]",
+        "[Exec]",
+        "[ExtractAudio]",
+        "[FixupDuplicateMoov]",
+        "[FixupDuration]",
+        "[FixupM3u8]",
+        "[FixupM4a]",
+        "[FixupStretched]",
+        "[FixupTimestamp]",
+        "[Merger]",
+        "[Metadata]",
+        "[ModifyChapters]",
+        "[MoveFiles]",
+        "[SplitChapters]",
+        "[VideoConvertor]",
+        "[VideoRemuxer]",
+        "[XAttrMetadata]",
+    )
+)
+
+PLAYLIST_ITEM_RE = re.compile(
+    r"^\[download\]\s+Downloading\s+(?:video|item)\s+#?(\d+)\s+of\s+(\d+)"
+)
+ALREADY_DOWNLOADED_RE = re.compile(
+    r"^\[download\]\s+(.+) has already been downloaded(?: and merged)?$"
+)
+# Lines which announce the file that replaces the downloaded one(s)
+OUTPUT_FILE_RES = (
+    re.compile(r'^\[(?:ffmpeg|avconv|Merger)\]\s+Merging formats into "(.+)"$'),
+    re.compile(r"^\[(?:ffmpeg|avconv|ExtractAudio)\]\s+Destination: (.+)$"),
+    re.compile(
+        r"^\[(?:ffmpeg|avconv|VideoConvertor|VideoRemuxer)\]\s+"
+        r"\S+ video from .+? to .+?[,;] Destination: (.+)$"
+    ),
+)
+# "ERROR: message" or "yt-dlp: error: message" (wrong command line options)
+ERROR_LINE_RE = re.compile(r"^(?:ERROR:|\S+: error:)\s*(.+)$")
+WARNING_LINE_RE = re.compile(r"^WARNING:\s*(.+)$")
 
 
 # noinspection PyUnresolvedReferences
@@ -46,6 +99,8 @@ class PipeReader(Thread):
         self._filedescriptor: IO[str] | None = None
         self._running: bool = True
         self._queue: Queue[str] = queue
+        self._finished = Event()
+        self._finished.set()
         self.start()
 
     def run(self) -> None:
@@ -53,23 +108,46 @@ class PipeReader(Thread):
         ignore_line: bool = False
 
         while self._running:
-            if self._filedescriptor is not None and not self._filedescriptor.closed:
-                pipedata: str = self._filedescriptor.read()
+            filedescriptor = self._filedescriptor
+
+            if filedescriptor is not None:
+                # Blocks until the process closes its side of the pipe
+                pipedata: str = filedescriptor.read()
+                filedescriptor.close()
 
                 for line in pipedata.splitlines():
                     # Ignore ffmpeg stderr
                     if "ffmpeg version" in line:
                         ignore_line = True
+                    elif line.startswith(("ERROR:", "WARNING:")):
+                        ignore_line = False
                     if not ignore_line and line:
                         self._queue.put_nowait(line)
 
                 ignore_line = False
+                self._filedescriptor = None
+                self._finished.set()
 
             sleep(self.WAIT_TIME)
 
     def attach_filedescriptor(self, filedesc: IO[str] | None = None) -> None:
-        """Attach a filedescriptor to the PipeReader."""
+        """Attach a filedescriptor to the PipeReader.
+
+        The PipeReader closes the filedescriptor after reading it.
+        """
+        if filedesc is not None:
+            self._finished.clear()
+
         self._filedescriptor = filedesc
+
+    def wait_until_read(self, timeout: float | None = None) -> bool:
+        """Wait until all the data of the attached filedescriptor is queued.
+
+        Returns:
+            False if the timeout expired else True.
+
+        """
+        return self._finished.wait(timeout)
 
     def join(self, timeout=None) -> None:
         self._running = False
@@ -121,6 +199,13 @@ class YoutubeDLDownloader:
     ALREADY = 4
     STOPPED = 5
 
+    # Exit code used by the CLI Backends when a limit set by the user
+    # (e.g. --max-downloads) ends the process. It is not a failure.
+    LIMIT_REACHED_EXIT_CODE = 101
+
+    # Max time in seconds to wait for the remaining stderr of a finished process
+    STDERR_TIMEOUT = 5
+
     def __init__(
         self,
         youtubedl_path: str,
@@ -133,6 +218,8 @@ class YoutubeDLDownloader:
 
         self._return_code: int = self.OK
         self._proc: subprocess.Popen | None = None
+        self._stopped: bool = False
+        self._error_message: str = ""
 
         self._stderr_queue: Queue = Queue()
         self._stderr_reader = PipeReader(self._stderr_queue)
@@ -158,25 +245,49 @@ class YoutubeDLDownloader:
 
         """
         self._return_code = self.OK
+        self._stopped = False
+        self._error_message = ""
 
         cmd = self._get_cmd(url, options)
         self._create_process(cmd)
 
         if self._proc is not None:
             self._stderr_reader.attach_filedescriptor(self._proc.stderr)
+            self._read_stdout(self._proc)
+            self._proc.wait()
+            self._stderr_reader.wait_until_read(self.STDERR_TIMEOUT)
 
-        while self._proc_is_alive():
-            stdout: str = ""
-            if not self._proc.stdout.closed:
-                with contextlib.suppress(ValueError):
-                    stdout = self._proc.stdout.readline().rstrip()
-            if stdout:
-                data_dict = extract_data(stdout)
-                self._extract_info(data_dict)
-                self._hook_data(data_dict)
-
-        # Read stderr after download process has been completed
         # We don't need to read stderr in real time
+        self._process_stderr()
+
+        if self._proc is not None and not self._stopped:
+            self._check_exit_code(self._proc.returncode)
+
+        self._last_data_hook()
+
+        return self._return_code
+
+    def _read_stdout(self, proc: subprocess.Popen) -> None:
+        """Extract the data from the process stdout until the process closes it."""
+        assert proc.stdin is not None
+        assert proc.stdout is not None
+
+        with proc.stdin, proc.stdout:
+            for line in iter(proc.stdout.readline, ""):
+                if self._stopped:
+                    break
+
+                stdout = line.rstrip()
+
+                if stdout:
+                    data_dict = extract_data(stdout)
+                    self._extract_info(data_dict)
+                    self._hook_data(data_dict)
+
+    def _process_stderr(self) -> None:
+        """Log the stderr and keep the message that describes the problem."""
+        error = warning = ""
+
         while not self._stderr_queue.empty():
             stderr = str(self._stderr_queue.get_nowait()).rstrip()
 
@@ -185,38 +296,76 @@ class YoutubeDLDownloader:
             if self._is_warning(stderr):
                 self._set_returncode(self.WARNING)
 
-        if self._proc and self._proc.returncode > 0:
-            proc_return_code = self._proc.returncode
-            self._log(f"Child process exited with non-zero code: {proc_return_code}")
+            # The first error is the one that caused the rest
+            error_line = ERROR_LINE_RE.match(stderr)
+            warning_line = WARNING_LINE_RE.match(stderr)
+
+            if error_line and not error:
+                error = error_line[1]
+            elif warning_line and not warning:
+                warning = warning_line[1]
+
+        self._error_message = self._error_message or error or warning
+
+    def _check_exit_code(self, exit_code: int) -> None:
+        """Set the return code to ERROR if the process has failed.
+
+        Note:
+            On POSIX the exit code is negative when a signal ended the process.
+
+        """
+        if exit_code in (0, self.LIMIT_REACHED_EXIT_CODE):
+            return
+
+        message = f"Child process exited with non-zero code: {exit_code}"
+        self._log(message)
+        self._error_message = self._error_message or message
+
+        if self._return_code == self.ALREADY:
+            # Do not hide the failure behind a successful return code
+            self._return_code = self.ERROR
+        else:
             self._set_returncode(self.ERROR)
-
-        self._last_data_hook()
-
-        return self._return_code
 
     def stop(self) -> None:
         """Stop the download process and set return code to STOPPED."""
         if not self._proc_is_alive():
             return
 
-        self._proc.stdout.close()
-        self._proc.stderr.close()
-
-        with contextlib.suppress(ProcessLookupError):
-            if IS_WINDOWS:
-                # os.killpg is not available on Windows
-                # See: https://bugs.python.org/issue5115
-                self._proc.kill()
-
-                # When we kill the child process on Windows the return code
-                # gets set to 1, so we want to reset the return code back to 0
-                # in order to avoid creating logging output in the download(...)
-                # method
-                self._proc.returncode = 0
-            else:
-                # TODO: Test in Unix os.killpg ?
-                os.killpg(self._proc.pid, signal.SIGKILL)  # type: ignore
+        # Set the state before killing the process, download() is
+        # running on another thread and reads it when the process ends
+        self._stopped = True
         self._set_returncode(self.STOPPED)
+
+        # NOTE Do not close the pipes here. close() blocks while another
+        # thread is reading from the pipe i.e. until the process ends
+        self._kill_process()
+
+    def _kill_process(self) -> None:
+        """Kill the process and its children (e.g. ffmpeg)."""
+        assert self._proc is not None
+
+        if IS_WINDOWS:
+            # os.killpg is not available on Windows. Popen.kill is not enough,
+            # the standalone binaries run the real process as a child
+            # See: https://bugs.python.org/issue5115
+            with contextlib.suppress(OSError, subprocess.SubprocessError):
+                subprocess.run(
+                    ["taskkill", "/F", "/T", "/PID", str(self._proc.pid)],
+                    stdin=subprocess.DEVNULL,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                    timeout=10,
+                )
+
+            if self._proc_is_alive():
+                with contextlib.suppress(OSError):
+                    self._proc.kill()
+        else:
+            # macOS raises PermissionError if the process has just finished
+            with contextlib.suppress(ProcessLookupError, PermissionError):
+                os.killpg(self._proc.pid, signal.SIGKILL)  # type: ignore
 
     def close(self) -> None:
         """Destructor like function for the object."""
@@ -240,7 +389,11 @@ class YoutubeDLDownloader:
             "status": "",
             "speed": "",
             "eta": "",
+            "error_message": "",
         }
+
+        if self._return_code in (self.ERROR, self.WARNING):
+            data_dictionary["error_message"] = self._error_message
 
         if self._return_code == self.OK:
             data_dictionary["status"] = "Finished"
@@ -320,6 +473,8 @@ class YoutubeDLDownloader:
 
         """
         info = None
+        # Forget the previous process, the new one may fail to start
+        self._proc = None
 
         kwargs = dict(
             stdin=subprocess.PIPE,
@@ -327,6 +482,8 @@ class YoutubeDLDownloader:
             stderr=subprocess.PIPE,
             universal_newlines=True,
             encoding=get_encoding(),
+            # Never lose a line because of a character we can't decode
+            errors="replace",
             creationflags=0,
         )
 
@@ -345,6 +502,8 @@ class YoutubeDLDownloader:
         except (ValueError, OSError) as error:
             self._log(f"Failed to start process: {cmd}")
             self._log(str(error))
+            self._error_message = f"Failed to start CLI Backend: {error}"
+            self._set_returncode(self.ERROR)
 
 
 def extract_filename(input_data: str) -> tuple[str, str, str]:
@@ -406,9 +565,14 @@ def extract_data(stdout: str) -> dict[str, str]:
     if stdout_list[0] == "[download]":
         data_dictionary["status"] = "Downloading"
 
+        if len(stdout_list) == 1:
+            return data_dictionary
+
         # Get path, filename & extension
         if stdout_list[1] == "Destination:":
-            path, filename, extension = extract_filename(" ".join(stdout_list[2:]))
+            path, filename, extension = extract_filename(
+                stdout.split("Destination:", 1)[1].strip()
+            )
 
             data_dictionary["path"] = path
             data_dictionary["filename"] = filename
@@ -416,7 +580,10 @@ def extract_data(stdout: str) -> dict[str, str]:
 
         # Get progress info
         if "%" in stdout_list[1]:
-            if stdout_list[1] == "100%":
+            if "of" not in stdout_list[2:3]:
+                # The CLI Backend does not know the filesize
+                data_dictionary["percent"] = stdout_list[1]
+            elif stdout_list[1] == "100%":
                 data_dictionary["speed"] = ""
                 data_dictionary["eta"] = ""
                 data_dictionary["percent"] = "100%"
@@ -428,19 +595,17 @@ def extract_data(stdout: str) -> dict[str, str]:
                 data_dictionary["eta"] = stdout_list[7]
 
         # Get playlist info
-        if stdout_list[1] == "Downloading" and stdout_list[2] == "video":
-            data_dictionary["playlist_index"] = stdout_list[3]
-            data_dictionary["playlist_size"] = stdout_list[5]
-
-        # Remove the 'and merged' part from stdout when using ffmpeg to merge the formats
-        if stdout_list[-3] == "downloaded" and stdout_list[-1] == "merged":
-            stdout_list = stdout_list[:-2]
-            data_dictionary["percent"] = "100%"
+        playlist_item = PLAYLIST_ITEM_RE.match(stdout)
+        if playlist_item:
+            data_dictionary["playlist_index"] = playlist_item[1]
+            data_dictionary["playlist_size"] = playlist_item[2]
 
         # Get file already downloaded status
-        if stdout_list[-1] == "downloaded":
+        already_downloaded = ALREADY_DOWNLOADED_RE.match(stdout)
+        if already_downloaded:
             data_dictionary["status"] = "Already Downloaded"
-            path, filename, extension = extract_filename(" ".join(stdout_list[1:-4]))
+            data_dictionary["percent"] = "100%"
+            path, filename, extension = extract_filename(already_downloaded[1])
 
             data_dictionary["path"] = path
             data_dictionary["filename"] = filename
@@ -463,32 +628,20 @@ def extract_data(stdout: str) -> dict[str, str]:
             percent = f"{current_segment / segment_no * 100:.1f}%"
             data_dictionary["percent"] = percent
 
-    elif stdout_list[0] == "[ffmpeg]":
+    elif stdout_list[0] in POST_PROCESSOR_TAGS:
         data_dictionary["status"] = "Post Processing"
 
-        # Get final extension after merging process
-        if stdout_list[1] == "Merging":
-            path, filename, extension = extract_filename(" ".join(stdout_list[4:]))
+        # Get the final file, the downloaded one(s) may be deleted afterwards
+        for output_file_re in OUTPUT_FILE_RES:
+            output_file = output_file_re.match(stdout)
 
-            data_dictionary["path"] = path
-            data_dictionary["filename"] = filename
-            data_dictionary["extension"] = extension
+            if output_file:
+                path, filename, extension = extract_filename(output_file[1])
 
-        # Get final extension ffmpeg post process simple (not file merge)
-        if stdout_list[1] == "Destination:":
-            path, filename, extension = extract_filename(" ".join(stdout_list[2:]))
-
-            data_dictionary["path"] = path
-            data_dictionary["filename"] = filename
-            data_dictionary["extension"] = extension
-
-        # Get final extension after recoding process
-        if stdout_list[1] == "Converting":
-            path, filename, extension = extract_filename(" ".join(stdout_list[8:]))
-
-            data_dictionary["path"] = path
-            data_dictionary["filename"] = filename
-            data_dictionary["extension"] = extension
+                data_dictionary["path"] = path
+                data_dictionary["filename"] = filename
+                data_dictionary["extension"] = extension
+                break
 
     elif stdout_list[0][0] == "[" and stdout_list[0] != "[debug]":
         data_dictionary["status"] = "Pre Processing"

@@ -135,12 +135,18 @@ class ListCtrl(wx.ListCtrl, ListCtrlAutoWidthMixin):
         for key in self.columns:
             column = self.columns[key][0]
 
-            if key == "status" and progress_stats["playlist_index"]:
-                # Not the best place but we build the playlist status here
-                status = (
-                    f'{progress_stats["status"]} '
-                    f'{progress_stats["playlist_index"]}/{progress_stats["playlist_size"]}'
-                )
+            if key == "status":
+                # Not the best place but we build the full status here
+                status = progress_stats["status"]
+
+                if progress_stats["playlist_index"]:
+                    status += (
+                        f' {progress_stats["playlist_index"]}'
+                        f'/{progress_stats["playlist_size"]}'
+                    )
+
+                if download_item.error_message:
+                    status += f": {download_item.error_message}"
 
                 self.SetItem(row, column, status)
             else:
@@ -390,6 +396,7 @@ class MainFrame(wx.Frame):
             (_("Clip Multimedia"), self._on_clip),
             (_("Open destination"), self._on_open_dest),
             (_("Re-enter"), self._on_reenter),
+            (_("Show error details"), self._on_show_error),
         )
 
         # Is Dark Theme
@@ -528,7 +535,32 @@ class MainFrame(wx.Frame):
             self._status_list.deselect_all()
             self._status_list.Select(selected, on=1)
 
+            download_item = self._download_list.get_item(
+                self._status_list.GetItemData(selected)
+            )
+            # It's the last item of the menu, see statuslist_menu_data
+            menu_items = self._statuslist_menu.GetMenuItems()
+            menu_items[-1].Enable(
+                download_item is not None and bool(download_item.error_message)
+            )
+
             self.PopupMenu(self._statuslist_menu)
+
+    # noinspection PyUnusedLocal
+    def _on_show_error(self, event):
+        selected = self._status_list.get_selected()
+
+        if selected != -1:
+            download_item = self._download_list.get_item(
+                self._status_list.GetItemData(selected)
+            )
+
+            if download_item and download_item.error_message:
+                self._create_popup(
+                    f"{download_item.url}\n\n{download_item.error_message}",
+                    _(download_item.progress_stats["status"]),
+                    wx.OK | wx.ICON_ERROR,
+                )
 
     # noinspection PyUnusedLocal
     def _on_reenter(self, event):

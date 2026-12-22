@@ -312,6 +312,7 @@ class ExtComboBox(wx.ComboBox):
 
         if index == wx.NOT_FOUND:
             self.Append(new_value)
+            index = self.FindString(new_value)
 
         self.SetSelection(index)
 

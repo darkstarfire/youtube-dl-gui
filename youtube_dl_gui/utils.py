@@ -13,6 +13,7 @@ import os
 import subprocess
 import sys
 from pathlib import Path
+from typing import Any
 
 from .info import __appname__
 
@@ -317,6 +318,13 @@ def build_command(
     url = f'"{url}"'
 
     return " ".join([cli_backend] + options + [url])
+
+
+def get_backend_path(options: dict[str, Any]) -> Path:
+    """Return the path of the CLI Backend selected in the given options."""
+    return Path(options.get("youtubedl_path", ".")) / options.get(
+        "cli_backend", YTDLP_BIN
+    )
 
 
 def get_default_lang() -> str:

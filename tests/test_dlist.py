@@ -254,15 +254,15 @@ class TestIndex(unittest.TestCase):
 class TestSynchronizeDecorator(unittest.TestCase):
     def test_synchronize(self):
         mock_func = mock.Mock()
-        mock_lock = mock.Mock()
+        mock_lock = mock.MagicMock()
 
         decorated_func = synchronized(mock_lock)(mock_func)
 
         self.assertEqual(decorated_func(1, a=2), mock_func.return_value)
 
         mock_func.assert_called_once_with(1, a=2)
-        mock_lock.acquire.assert_called_once()
-        mock_lock.release.assert_called_once()
+        mock_lock.__enter__.assert_called_once()
+        mock_lock.__exit__.assert_called_once()
 
 
 def main():

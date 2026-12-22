@@ -1,8 +1,12 @@
 """Contains test cases for the downloaders.py module."""
 
+import os
 import sys
+import threading
+import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 PATH = Path(__file__).parent
 sys.path.insert(0, str(PATH.parent))
@@ -796,6 +800,250 @@ class TestDownloaders(unittest.TestCase):
 
     def test_extract_data_playlist(self):
         self.process_data(YOUTUBEDL_OUTPUT_PLAYLIST, "playlist")
+
+
+class TestExtractData(unittest.TestCase):
+    """Test cases for lines printed by the current versions of yt-dlp."""
+
+    def assert_output_file(self, line: str, filename: str, extension: str):
+        self.assertEqual(
+            downloaders.extract_data(line),
+            {
+                "status": "Post Processing",
+                "path": "",
+                "filename": filename,
+                "extension": extension,
+            },
+        )
+
+    def test_post_processors_output_file(self):
+        # Two spaces in a row are part of the filename
+        for line in (
+            '[Merger] Merging formats into "My  clip.mp4"',
+            '[ffmpeg] Merging formats into "My  clip.mp4"',
+            "[ExtractAudio] Destination: My  clip.mp4",
+            "[ffmpeg] Destination: My  clip.mp4",
+            "[ffmpeg] Converting video from webm to mp4, Destination: My  clip.mp4",
+            "[VideoConvertor] Converting video from webm to mp4; "
+            "Destination: My  clip.mp4",
+            "[VideoRemuxer] Remuxing video from webm to mp4; Destination: My  clip.mp4",
+        ):
+            with self.subTest(line=line):
+                self.assert_output_file(line, "My  clip", ".mp4")
+
+    def test_post_processors_without_output_file(self):
+        for line in (
+            '[Metadata] Adding metadata to "My clip.mp4"',
+            '[EmbedThumbnail] ffmpeg: Adding thumbnail to "My clip.mp3"',
+            "[ExtractAudio] Not converting audio a.mp3; "
+            "file is already in target format mp3",
+            "[ffmpeg]",
+        ):
+            with self.subTest(line=line):
+                self.assertEqual(
+                    downloaders.extract_data(line), {"status": "Post Processing"}
+                )
+
+    def test_extractors_are_pre_processing(self):
+        self.assertEqual(
+            downloaders.extract_data("[youtube] id: Downloading webpage"),
+            {"status": "Pre Processing"},
+        )
+
+    def test_playlist_item(self):
+        for line in (
+            "[download] Downloading item 2 of 15",
+            "[download] Downloading video 2 of 15",
+            "[download] Downloading video #2 of 15",
+        ):
+            with self.subTest(line=line):
+                self.assertEqual(
+                    downloaders.extract_data(line),
+                    {
+                        "status": "Downloading",
+                        "playlist_index": "2",
+                        "playlist_size": "15",
+                    },
+                )
+
+    def test_playlist_item_ignores_filenames(self):
+        data = downloaders.extract_data(
+            "[download] Destination: Downloading item 2 of 5.mp4"
+        )
+        self.assertNotIn("playlist_index", data)
+        self.assertEqual(data["filename"], "Downloading item 2 of 5")
+
+    def test_already_downloaded(self):
+        for suffix in ("", " and merged"):
+            data = downloaders.extract_data(
+                f"[download] My  clip.mp4 has already been downloaded{suffix}"
+            )
+            self.assertEqual(data["status"], "Already Downloaded")
+            self.assertEqual(data["filename"], "My  clip")
+            self.assertEqual(data["percent"], "100%")
+
+    def test_progress_without_filesize(self):
+        for line, percent in (
+            ("[download] 100% in 00:00:05 at 1.00MiB/s", "100%"),
+            ("[download]  10.0% at  1.00MiB/s ETA 00:09", "10.0%"),
+        ):
+            with self.subTest(line=line):
+                self.assertEqual(
+                    downloaders.extract_data(line),
+                    {"status": "Downloading", "percent": percent},
+                )
+
+    def test_incomplete_lines(self):
+        for line in ("[download]", "[download] Downloading", "[download] x"):
+            with self.subTest(line=line):
+                self.assertEqual(
+                    downloaders.extract_data(line), {"status": "Downloading"}
+                )
+
+
+class TestYoutubeDLDownloader(unittest.TestCase):
+    """Run real processes using the Python interpreter as the CLI Backend."""
+
+    def setUp(self):
+        self.data = []
+        self.log = []
+
+    def create_downloader(self, path: str = sys.executable):
+        downloader = downloaders.YoutubeDLDownloader(
+            path, self.data.append, self.log.append
+        )
+        self.addCleanup(downloader.close)
+        return downloader
+
+    def run_script(self, script: str) -> int:
+        return self.create_downloader().download("url", ["-c", script])
+
+    def assert_last_data(self, status: str, error_message: str):
+        self.assertEqual(self.data[-1]["status"], status)
+        self.assertEqual(self.data[-1]["error_message"], error_message)
+
+    def test_success(self):
+        code = self.run_script("print('[download] Destination: a.mp4')")
+
+        self.assertEqual(code, downloaders.YoutubeDLDownloader.OK)
+        self.assertEqual(self.data[0]["filename"], "a")
+        self.assert_last_data("Finished", "")
+
+    def test_missing_binary(self):
+        downloader = self.create_downloader(str(PATH / "missing" / "yt-dlp"))
+
+        self.assertEqual(downloader.download("url"), downloader.ERROR)
+        self.assertEqual(self.data[-1]["status"], "Error")
+        self.assertIn("Failed to start CLI Backend", self.data[-1]["error_message"])
+
+    def test_missing_binary_after_success(self):
+        """The result of the previous process must not be reused."""
+        downloader = self.create_downloader()
+        self.assertEqual(downloader.download("url", ["-c", ""]), downloader.OK)
+
+        downloader.youtubedl_path = str(PATH / "missing" / "yt-dlp")
+        self.assertEqual(downloader.download("url"), downloader.ERROR)
+
+    def test_error_message(self):
+        # Fast failures used to lose the stderr
+        for _ in range(3):
+            code = self.run_script(
+                "import sys; sys.exit('WARNING: old\\nERROR: [x] 1: Private video"
+                "\\nERROR: other')"
+            )
+            self.assertEqual(code, downloaders.YoutubeDLDownloader.ERROR)
+            self.assert_last_data("Error", "[x] 1: Private video")
+        self.assertIn("ERROR: [x] 1: Private video", self.log)
+
+    def test_error_message_command_line(self):
+        self.run_script(
+            "import sys; print('Usage: yt-dlp\\n\\nyt-dlp: error: no such option: --x',"
+            " file=sys.stderr); sys.exit(2)"
+        )
+        self.assert_last_data("Error", "no such option: --x")
+
+    def test_error_message_after_ffmpeg_banner(self):
+        self.run_script(
+            "import sys; sys.exit('ffmpeg version 6\\n  built with gcc\\nERROR: failed')"
+        )
+        self.assert_last_data("Error", "failed")
+        self.assertNotIn("  built with gcc", self.log)
+
+    def test_failure_without_message(self):
+        self.run_script("import sys; sys.exit(3)")
+        self.assert_last_data("Error", "Child process exited with non-zero code: 3")
+
+    def test_message_belongs_to_one_download(self):
+        downloader = self.create_downloader()
+        downloader.download("url", ["-c", "import sys; sys.exit('ERROR: bad')"])
+        self.assertEqual(downloader.download("url", ["-c", ""]), downloader.OK)
+        self.assert_last_data("Finished", "")
+
+    def test_warning(self):
+        code = self.run_script("import sys; print('WARNING: hmm', file=sys.stderr)")
+        self.assertEqual(code, downloaders.YoutubeDLDownloader.WARNING)
+        self.assert_last_data("Warning", "hmm")
+
+    def test_failure_is_not_hidden_by_already_downloaded(self):
+        code = self.run_script(
+            "import sys; print('[download] a.mp4 has already been downloaded',"
+            " flush=True); sys.exit('ERROR: bad')"
+        )
+        self.assertEqual(code, downloaders.YoutubeDLDownloader.ERROR)
+
+    def test_limit_reached_is_not_a_failure(self):
+        code = self.run_script("import sys; sys.exit(101)")
+        self.assertEqual(code, downloaders.YoutubeDLDownloader.OK)
+
+    @unittest.skipIf(os.name == "nt", "POSIX signals")
+    def test_killed_by_signal(self):
+        code = self.run_script("import os; os.kill(os.getpid(), 9)")
+        self.assertEqual(code, downloaders.YoutubeDLDownloader.ERROR)
+
+    def test_undecodable_output(self):
+        code = self.run_script(
+            "import sys; sys.stdout.buffer.write("
+            "b'[download] Destination: \\x81\\xff.mp4\\n[Merger] x\\n')"
+        )
+        self.assertEqual(code, downloaders.YoutubeDLDownloader.OK)
+        self.assertEqual(self.data[1]["status"], "Post Processing")
+
+    def test_stop(self):
+        started = threading.Event()
+        downloader = self.create_downloader()
+        downloader.data_hook = lambda data: (self.data.append(data), started.set())
+        thread = threading.Thread(
+            target=downloader.download,
+            args=(
+                "url",
+                ["-c", "import time; print('[x] 1', flush=True); time.sleep(30)"],
+            ),
+        )
+        thread.start()
+        self.assertTrue(started.wait(20))
+
+        start = time.monotonic()
+        downloader.stop()
+        thread.join(20)
+
+        self.assertFalse(thread.is_alive())
+        self.assertLess(time.monotonic() - start, 15)
+        self.assert_last_data("Stopped", "")
+
+    def test_stop_kills_process_tree_on_windows(self):
+        downloader = self.create_downloader()
+        downloader._proc = mock.Mock(pid=42)
+        downloader._proc.poll.side_effect = [None, 1]
+
+        with mock.patch.object(downloaders, "IS_WINDOWS", True), mock.patch.object(
+            downloaders.subprocess, "run"
+        ) as mock_run:
+            downloader.stop()
+
+        self.assertEqual(
+            mock_run.call_args[0][0], ["taskkill", "/F", "/T", "/PID", "42"]
+        )
+        downloader._proc.kill.assert_not_called()
 
 
 def main():

@@ -17,6 +17,14 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/en/1.0.0/)
 - Release for Python 3.8.3
 
 ### Fixed
+- Downloads are no longer reported as finished when the CLI Backend is missing or crashes
+- Post processing status and final filename with yt-dlp
+- Playlist progress with yt-dlp
+- Show the error reported by the CLI Backend for each download
+- Stop downloads without waiting for the CLI Backend to end
+- Save path missing from the list of recent paths was replaced by the current directory
+- Keep the valid options when settings.json has missing or invalid options
+- Check for the selected CLI Backend on startup when updates are disabled
 - Imports for Internationalization with gettext
 - Fix bug set wx.Locale for Python 3.8
 - Fix bug subprocess for Windows ([WinError 6] Handler no valid)

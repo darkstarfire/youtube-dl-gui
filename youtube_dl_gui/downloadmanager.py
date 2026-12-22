@@ -18,6 +18,7 @@ Note:
 from __future__ import annotations
 
 import time
+from functools import wraps
 from pathlib import Path
 from threading import RLock, Thread
 from typing import TYPE_CHECKING, Any, Callable
@@ -30,7 +31,7 @@ from pubsub import pub as Publisher
 from .downloaders import YoutubeDLDownloader
 from .parsers import OptionsParser
 from .updatemanager import UpdateThread
-from .utils import YOUTUBEDL_BIN, format_bytes, to_bytes
+from .utils import format_bytes, get_backend_path, to_bytes
 
 if TYPE_CHECKING:
     from .logmanager import LogManager
@@ -47,11 +48,10 @@ def synchronized(lock: RLock) -> Callable[..., Any]:
     """Decorator that adds thread synchronization to a function"""
 
     def _decorator(func: Callable) -> Callable[..., Any]:
+        @wraps(func)
         def _wrapper(*args, **kwargs) -> Any:
-            lock.acquire()
-            ret_value: Any = func(*args, **kwargs)
-            lock.release()
-            return ret_value
+            with lock:
+                return func(*args, **kwargs)
 
         return _wrapper
 
@@ -69,6 +69,9 @@ class DownloadItem:
         COMPLETED_STAGES (tuple): Sub stages of the 'Completed' stage.
 
         ERROR_STAGES (tuple): Sub stages of the 'Error' stage.
+
+        error_message (str): Problem reported by the CLI Backend. Empty
+            string if there was none.
 
     Args:
         url (string): URL that corresponds to the download item.
@@ -96,6 +99,7 @@ class DownloadItem:
         self.filesizes: list[float] = []
         self.progress_stats: dict[str, str] = {}
         self.playlist_index_changed: bool = False
+        self.error_message: str = ""
 
         self.reset()
 
@@ -130,6 +134,7 @@ class DownloadItem:
 
         self._stage = self.STAGES[0]
         self.path = ""
+        self.error_message = ""
         self._init_filename_sizes_extensions()
 
         self.default_values: dict[str, str] = {
@@ -181,6 +186,9 @@ class DownloadItem:
 
         if "path" in stats_dict:
             self.path = stats_dict["path"]
+
+        if "error_message" in stats_dict:
+            self.error_message = stats_dict["error_message"]
 
         if (
             "filesize" in stats_dict
@@ -433,8 +441,10 @@ class DownloadManager(Thread):
                 worker = self._get_worker()
 
                 if worker is not None:
-                    worker.download(item.url, item.options, item.object_id)
+                    # Change the stage first, a worker that fails immediately
+                    # reports its final stage before download() returns
                     self.download_list.change_stage(item.object_id, "Active")
+                    worker.download(item.url, item.options, item.object_id)
 
             if item is None and self._jobs_done():
                 break
@@ -523,8 +533,7 @@ class DownloadManager(Thread):
 
     def _youtubedl_path(self) -> str:
         """Returns the path to youtube-dl binary."""
-        cli_backend: str = self.opt_manager.options.get("cli_backend", YOUTUBEDL_BIN)
-        return str(Path(self.opt_manager.options["youtubedl_path"]) / Path(cli_backend))
+        return str(get_backend_path(self.opt_manager.options))
 
     def __repr__(self) -> str:
         return f"<{self.__class__.__name__}({self.download_list})>"
@@ -634,9 +643,10 @@ class Worker(Thread):
                 download process.
 
         """
-        self._data["url"] = url
         self._options = options
         self._data["index"] = object_id
+        # Set the url last, it's the one that run() is waiting for
+        self._data["url"] = url
 
     def stop_download(self) -> None:
         """Stop the download process of the worker."""

@@ -179,6 +179,11 @@ class TestGetDefaultLang(unittest.TestCase):
     def test_get_default_lang_empty(self):
         self.run_tests(("", ""), "en_US")
 
+    def test_get_backend_path(self):
+        for backend in (utils.YOUTUBEDL_BIN, utils.YTDLP_BIN):
+            options = {"youtubedl_path": "bin", "cli_backend": backend}
+            self.assertEqual(utils.get_backend_path(options), Path("bin") / backend)
+
 
 def main():
     unittest.main()

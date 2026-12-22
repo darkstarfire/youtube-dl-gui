@@ -703,3 +703,7 @@ msgstr "OK"
 #: youtube_dl_gui/widgets.py:758
 msgid "Log Viewer"
 msgstr "Visor de errores"
+
+#: youtube_dl_gui/mainframe.py
+msgid "Show error details"
+msgstr "Mostrar detalles del error"
