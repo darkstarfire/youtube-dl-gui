@@ -15,6 +15,11 @@ from youtube_dl_gui import utils
 class TestUtils(unittest.TestCase):
     """Test case for utils functions"""
 
+    def test_get_data_path(self):
+        data_path = Path(utils.get_data_path())
+        self.assertTrue(data_path.is_absolute())
+        self.assertEqual(data_path.name, "yt-dlg")
+
     def test_get_config_path(self):
         config_path: str = utils.get_config_path()
         self.assertIsNot(config_path, "")

@@ -6,6 +6,7 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/en/1.0.0/)
 ## [Unreleased]
 
 ### Added
+- Install a static FFmpeg when it is missing (Windows, Linux and macOS)
 - Add support to CLI Backend (youtube-dl/yt-dlp)
 - Add initial support to Dark Theme.
 - ChangeLog
@@ -17,6 +18,7 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/en/1.0.0/)
 - Release for Python 3.8.3
 
 ### Fixed
+- Verify the SHA256 of the CLI Backend and keep the current one if the update fails
 - Downloads are no longer reported as finished when the CLI Backend is missing or crashes
 - Post processing status and final filename with yt-dlp
 - Playlist progress with yt-dlp

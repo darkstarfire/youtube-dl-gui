@@ -19,6 +19,7 @@ from youtube_dl_gui.downloadmanager import (
     Worker,
     synchronized,
 )
+from youtube_dl_gui.ffmpegmanager import FFmpegLocation
 
 
 class TestDownloadManager(unittest.TestCase):
@@ -110,6 +111,75 @@ class TestDownloadManager(unittest.TestCase):
         self.assertEqual(worker.successful, 0)
         self.assertEqual(item.stage, "Error")
         self.assertIn("Failed to start CLI Backend", item.error_message)
+
+
+class TestCheckBinaries(unittest.TestCase):
+    """Test case for the download of the missing binaries."""
+
+    def run_manager(
+        self, backend_exists: bool, ffmpeg, install_ffmpeg: bool = False, **options
+    ):
+        module = "youtube_dl_gui.downloadmanager"
+        path = Path(__file__) if backend_exists else PATH / "missing"
+        opt_manager = mock.Mock(
+            options={
+                "youtubedl_path": str(path.parent),
+                "cli_backend": path.name,
+                "workers_number": 1,
+                "disable_update": False,
+                **options,
+            }
+        )
+        dwl_list = DownloadList([DownloadItem("url", ["-i"])])
+
+        with mock.patch(f"{module}.Worker") as mock_worker, mock.patch(
+            f"{module}.UpdateThread"
+        ) as mock_update, mock.patch(f"{module}.find_ffmpeg", return_value=ffmpeg):
+            worker = mock_worker.return_value
+            worker.successful = 0
+            worker.download.side_effect = lambda *args: dwl_list.change_stage(
+                args[2], "Completed"
+            )
+            manager = DownloadManager(
+                mock.Mock(update_thread=None),
+                dwl_list,
+                opt_manager,
+                daemon=True,
+                install_ffmpeg=install_ffmpeg,
+            )
+            manager.join(10)
+
+        self.assertFalse(manager.is_alive())
+        return mock_update, worker.download.call_args[0][1]
+
+    def setUp(self):
+        self.ffmpeg = FFmpegLocation(Path("ffmpeg"), FFmpegLocation.MANAGED)
+
+    def test_nothing_is_missing(self):
+        mock_update, options = self.run_manager(True, self.ffmpeg)
+        mock_update.assert_not_called()
+        self.assertEqual(options, ["-i", "--ffmpeg-location", "ffmpeg"])
+
+    def test_missing_backend(self):
+        mock_update, _ = self.run_manager(False, self.ffmpeg)
+        self.assertTrue(mock_update.call_args[1]["update_backend"])
+
+    def test_missing_ffmpeg(self):
+        mock_update, options = self.run_manager(True, None, install_ffmpeg=True)
+        self.assertFalse(mock_update.call_args[1]["update_backend"])
+        self.assertTrue(mock_update.call_args[1]["install_ffmpeg"])
+        self.assertEqual(options, ["-i"])
+
+    def test_missing_ffmpeg_needs_confirmation(self):
+        mock_update, _ = self.run_manager(True, None)
+        mock_update.assert_not_called()
+
+        mock_update, _ = self.run_manager(False, None)
+        self.assertFalse(mock_update.call_args[1]["install_ffmpeg"])
+
+    def test_updates_disabled(self):
+        mock_update, _ = self.run_manager(False, None, disable_update=True)
+        mock_update.assert_not_called()
 
 
 class TestSynchronized(unittest.TestCase):

@@ -14,6 +14,9 @@ A cross platform front-end GUI of the popular [youtube-dl](https://github.com/yt
 * [wxPython 4 Phoenix](https://wxpython.org/download.php)
 * [PyPubSub](https://pypi.org/project/PyPubSub)
 * [FFmpeg](https://ffmpeg.org/download.html) (optional, to postprocess video files)
+  * yt-dlg looks for `ffmpeg` and `ffprobe` in the `ffmpeg_path` option of `settings.json`, the system `PATH` and its own data directory, in that order
+  * If they are missing yt-dlg asks before downloading a static build from [yt-dlp/FFmpeg-Builds](https://github.com/yt-dlp/FFmpeg-Builds) (Windows x86/x64/arm64, Linux x64/arm64) or [Martin Riedl's build server](https://ffmpeg.martin-riedl.de) (macOS Intel/Apple Silicon)
+  * It is not updated with the CLI Backend. Use `Install or update FFmpeg` in the settings menu
 
 ### Requirement for build Binaries/Executables
 * [polib](https://pypi.org/project/polib)

@@ -210,6 +210,27 @@ def get_search_dirs(dir_name: str) -> list[Path]:
 
 
 # noinspection PyPep8Naming
+def get_data_path() -> str:
+    """Return the path for the big files that belong to this computer.
+
+    Note:
+        Windows = %LocalAppData% + app_name
+        macOS   = ~/Library/Application Support + app_name
+        Linux   = $XDG_DATA_HOME or ~/.local/share + app_name
+
+    """
+    home = Path.home()
+
+    if os.name == "nt":
+        data_path = os.getenv("LOCALAPPDATA") or home / "AppData" / "Local"
+    elif sys.platform == "darwin":
+        data_path = home / "Library" / "Application Support"
+    else:
+        data_path = os.getenv("XDG_DATA_HOME") or home / ".local" / "share"
+
+    return str(Path(data_path) / __appname__.lower())
+
+
 def get_locale_file() -> str | None:
     """Search for yt_dlg locale file.
 

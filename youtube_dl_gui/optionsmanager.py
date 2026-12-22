@@ -243,6 +243,9 @@ class OptionsManager:
 
             disable_update (bool): When True the update process will be disabled.
 
+            ffmpeg_path (str): Path of the ffmpeg binary, or its directory. When
+                it's empty yt-dlg looks for FFmpeg, see ffmpegmanager.find_ffmpeg().
+
         """
         # REFACTOR Remove old options & check options validation
         self.options = {
@@ -292,6 +295,7 @@ class OptionsManager:
             "video_password": "",
             "cli_backend": YTDLP_BIN,
             "youtubedl_path": self.config_path,
+            "ffmpeg_path": "",
             "cmd_args": "",
             "enable_log": True,
             "log_time": True,

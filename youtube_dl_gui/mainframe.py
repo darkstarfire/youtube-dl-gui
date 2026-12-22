@@ -20,6 +20,7 @@ from .downloadmanager import (
     DownloadList,
     DownloadManager,
 )
+from .ffmpegmanager import FFmpegLocation, find_ffmpeg, get_install_size
 from .formats import AUDIO_FORMATS, DEFAULT_FORMATS, FORMATS, VIDEO_FORMATS
 from .info import (
     __appname__,
@@ -284,6 +285,10 @@ class MainFrame(wx.Frame):
         self.UPDATING_MSG = _("Downloading latest CLI Backend. Please wait...")
         self.UPDATE_ERR_MSG = _("CLI Backend download failed [{0}]")
         self.UPDATE_SUCC_MSG = _("Successfully downloaded CLI Backend.")
+        self.FFMPEG_LABEL = _("Install or update FFmpeg")
+        self.FFMPEG_UPDATING_MSG = _("Downloading FFmpeg: {0}%")
+        self.FFMPEG_ERR_MSG = _("FFmpeg installation failed [{0}]")
+        self.FFMPEG_SUCC_MSG = _("Successfully installed FFmpeg.")
 
         self.OPEN_DIR_ERR = _(
             "Unable to open directory: '{dir}'. " "The specified path does not exist"
@@ -325,6 +330,9 @@ class MainFrame(wx.Frame):
         self.app_icon: wx.Icon | None = None
 
         self._download_list = DownloadList()
+
+        # Ask for the FFmpeg download only once in this session
+        self._ffmpeg_asked: bool = False
 
         # Set up youtube-dl options parser
         self._options_parser = OptionsParser()
@@ -386,6 +394,7 @@ class MainFrame(wx.Frame):
         settings_menu_data = (
             (self.OPTIONS_LABEL, self._on_options),
             (self.UPDATE_LABEL, self._on_update),
+            (self.FFMPEG_LABEL, self._on_update_ffmpeg),
             (self.VIEWLOG_LABEL, self._on_viewlog),
             (self.ABOUT_LABEL, self._on_about),
         )
@@ -1200,8 +1209,40 @@ class MainFrame(wx.Frame):
         self._panel.SetSizer(main_sizer)
         self._panel.Layout()
 
-    def _update_youtubedl(self):
-        """Update youtube-dl binary to the latest version."""
+    def _confirm_ffmpeg_download(self) -> bool:
+        """Ask the user, once, before downloading a missing FFmpeg."""
+        size = get_install_size()
+
+        if (
+            self._ffmpeg_asked
+            or self.opt_manager.options.get("disable_update", False)
+            or size is None
+            or find_ffmpeg(self.opt_manager.options.get("ffmpeg_path", "")) is not None
+        ):
+            return False
+
+        self._ffmpeg_asked = True
+        dlg = MessageDialog(
+            self,
+            _(
+                "FFmpeg was not found. It is needed for MP3 and high quality video.\n"
+                "Download it now? About {0} MB to download and {1} MB on disk."
+            ).format(*size),
+            "FFmpeg",
+            self._dark_mode,
+        )
+        result = dlg.ShowModal() == wx.ID_YES
+        dlg.Destroy()
+
+        return result
+
+    def _update_youtubedl(self, **kwargs):
+        """Update youtube-dl binary to the latest version.
+
+        Args:
+            kwargs: See updatemanager.UpdateThread.
+
+        """
         if self.download_manager is not None and self.download_manager.is_alive():
             self._create_popup(
                 self.DOWNLOAD_ACTIVE, self.WARNING_LABEL, wx.OK | wx.ICON_EXCLAMATION
@@ -1211,7 +1252,7 @@ class MainFrame(wx.Frame):
                 self.UPDATE_ACTIVE, self.INFO_LABEL, wx.OK | wx.ICON_INFORMATION
             )
         else:
-            self.update_thread = UpdateThread(self.opt_manager)
+            self.update_thread = UpdateThread(self.opt_manager, **kwargs)
 
     def _status_bar_write(self, msg: str):
         """Display msg in the status bar."""
@@ -1334,6 +1375,12 @@ class MainFrame(wx.Frame):
             self._status_bar_write(self.UPDATE_ERR_MSG.format(data))
         elif signal == "correct":
             self._status_bar_write(self.UPDATE_SUCC_MSG)
+        elif signal == "ffmpeg_download":
+            self._status_bar_write(self.FFMPEG_UPDATING_MSG.format(data))
+        elif signal == "ffmpeg_error":
+            self._status_bar_write(self.FFMPEG_ERR_MSG.format(data))
+        elif signal == "ffmpeg_correct":
+            self._status_bar_write(self.FFMPEG_SUCC_MSG)
         else:
             self._reset_widgets()
             self.update_thread = None
@@ -1350,9 +1397,15 @@ class MainFrame(wx.Frame):
                 wx.OK | wx.ICON_EXCLAMATION,
             )
         else:
+            install_ffmpeg = self._confirm_ffmpeg_download()
+
             self._app_timer.Start(100)
             self.download_manager = DownloadManager(
-                self, self._download_list, self.opt_manager, self.log_manager
+                self,
+                self._download_list,
+                self.opt_manager,
+                self.log_manager,
+                install_ffmpeg=install_ffmpeg,
             )
 
             self._status_bar_write(self.DOWNLOAD_STARTED)
@@ -1418,7 +1471,34 @@ class MainFrame(wx.Frame):
                 wx.OK | wx.ICON_INFORMATION,
             )
         else:
-            self._update_youtubedl()
+            self._update_youtubedl(install_ffmpeg=self._confirm_ffmpeg_download())
+
+    # noinspection PyUnusedLocal
+    def _on_update_ffmpeg(self, event):
+        """Event handler of the FFmpeg item of the settings menu.
+
+        This is the only way to replace a working FFmpeg.
+
+        """
+        ffmpeg = find_ffmpeg(self.opt_manager.options.get("ffmpeg_path", ""))
+
+        if ffmpeg is not None and ffmpeg.source != FFmpegLocation.MANAGED:
+            dlg = MessageDialog(
+                self,
+                _(
+                    "yt-dlg uses the FFmpeg found in {0}. "
+                    "It has priority over the downloaded one. Download anyway?"
+                ).format(ffmpeg.ffmpeg),
+                "FFmpeg",
+                self._dark_mode,
+            )
+            result = dlg.ShowModal() == wx.ID_YES
+            dlg.Destroy()
+
+            if not result:
+                return
+
+        self._update_youtubedl(update_backend=False, reinstall_ffmpeg=True)
 
     # noinspection PyUnusedLocal
     def _on_options(self, event):
@@ -1462,6 +1542,7 @@ class MainFrame(wx.Frame):
             self.download_manager.join()
 
         if self.update_thread:
+            self.update_thread.cancel()
             self.update_thread.join()
 
         # Store main-options frame size

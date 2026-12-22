@@ -29,6 +29,7 @@ import wx
 from pubsub import pub as Publisher
 
 from .downloaders import YoutubeDLDownloader
+from .ffmpegmanager import FFmpegLocation, find_ffmpeg
 from .parsers import OptionsParser
 from .updatemanager import UpdateThread
 from .utils import format_bytes, get_backend_path, to_bytes
@@ -384,6 +385,8 @@ class DownloadManager(Thread):
 
         daemon (bool): If Thread is daemonic
 
+        install_ffmpeg (bool): If True download FFmpeg if it's missing
+
     """
 
     WAIT_TIME = 0.1
@@ -395,6 +398,7 @@ class DownloadManager(Thread):
         opt_manager: OptionsManager,
         log_manager: LogManager | None = None,
         daemon=False,
+        install_ffmpeg: bool = False,
     ):
         super().__init__()
         self.parent = parent
@@ -405,6 +409,8 @@ class DownloadManager(Thread):
         self._time_it_took: float = 0
         self._successful = 0
         self._running = True
+        self._update_thread: UpdateThread | None = None
+        self._install_ffmpeg: bool = install_ffmpeg
 
         # Init the custom workers thread pool
         self._workers = [
@@ -429,8 +435,9 @@ class DownloadManager(Thread):
 
     def run(self) -> None:
         if not self.opt_manager.options["disable_update"]:
-            self._check_youtubedl()
+            self._check_binaries()
 
+        ffmpeg = self._find_ffmpeg()
         self._time_it_took = time.time()
 
         # TODO: Use threading.Condition
@@ -444,7 +451,12 @@ class DownloadManager(Thread):
                     # Change the stage first, a worker that fails immediately
                     # reports its final stage before download() returns
                     self.download_list.change_stage(item.object_id, "Active")
-                    worker.download(item.url, item.options, item.object_id)
+                    options = item.options
+
+                    if ffmpeg is not None:
+                        options = ffmpeg.add_to_options(options)
+
+                    worker.download(item.url, options, item.object_id)
 
             if item is None and self._jobs_done():
                 break
@@ -478,6 +490,9 @@ class DownloadManager(Thread):
         """
         self._talk_to_gui("closing")
         self._running = False
+
+        if self._update_thread is not None:
+            self._update_thread.cancel()
 
     def send_to_worker(self, data: dict[str, Any]) -> None:
         """Send data to the Workers.
@@ -516,13 +531,29 @@ class DownloadManager(Thread):
                 Publisher.sendMessage, MANAGER_PUB_TOPIC, signal=signal, data=data
             )
 
-    def _check_youtubedl(self) -> None:
-        """Check if youtube-dl binary exists. If not try to download it."""
-        ytdl_path = self._youtubedl_path()
-        if not Path(ytdl_path).exists() and self.parent.update_thread is None:
-            self.parent.update_thread = UpdateThread(self.opt_manager, True)
-            self.parent.update_thread.join()
+    def _check_binaries(self) -> None:
+        """Download the CLI Backend and FFmpeg if they don't exist."""
+        backend_missing = not Path(self._youtubedl_path()).exists()
+        ffmpeg_missing = self._install_ffmpeg and self._find_ffmpeg() is None
+
+        if (backend_missing or ffmpeg_missing) and self.parent.update_thread is None:
+            self._update_thread = UpdateThread(
+                self.opt_manager,
+                True,
+                update_backend=backend_missing,
+                install_ffmpeg=self._install_ffmpeg,
+            )
+            self.parent.update_thread = self._update_thread
+
+            if not self._running:
+                # stop_downloads() was called before creating the thread
+                self._update_thread.cancel()
+
+            self._update_thread.join()
             self.parent.update_thread = None
+
+    def _find_ffmpeg(self) -> FFmpegLocation | None:
+        return find_ffmpeg(self.opt_manager.options.get("ffmpeg_path", ""))
 
     def _get_worker(self) -> Worker | None:
         return next((worker for worker in self._workers if worker.available()), None)

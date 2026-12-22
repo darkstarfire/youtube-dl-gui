@@ -707,3 +707,27 @@ msgstr "Visor de errores"
 #: youtube_dl_gui/mainframe.py
 msgid "Show error details"
 msgstr "Mostrar detalles del error"
+
+#: youtube_dl_gui/mainframe.py
+msgid "Install or update FFmpeg"
+msgstr "Instalar o actualizar FFmpeg"
+
+#: youtube_dl_gui/mainframe.py
+msgid "Downloading FFmpeg: {0}%"
+msgstr "Descargando FFmpeg: {0}%"
+
+#: youtube_dl_gui/mainframe.py
+msgid "FFmpeg installation failed [{0}]"
+msgstr "Error al instalar FFmpeg [{0}]"
+
+#: youtube_dl_gui/mainframe.py
+msgid "Successfully installed FFmpeg."
+msgstr "FFmpeg se instaló correctamente."
+
+#: youtube_dl_gui/mainframe.py
+msgid "yt-dlg uses the FFmpeg found in {0}. It has priority over the downloaded one. Download anyway?"
+msgstr "yt-dlg usa el FFmpeg encontrado en {0}. Tiene prioridad sobre el descargado. ¿Descargar de todos modos?"
+
+#: youtube_dl_gui/mainframe.py
+msgid "FFmpeg was not found. It is needed for MP3 and high quality video.\nDownload it now? About {0} MB to download and {1} MB on disk."
+msgstr "No se encontró FFmpeg. Es necesario para MP3 y vídeo de alta calidad.\n¿Descargar ahora? Unos {0} MB de descarga y {1} MB en disco."
