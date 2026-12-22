@@ -12,7 +12,7 @@ include docs/*
 
 include youtube_dl_gui/data/pixmaps/icons-license
 
-recursive-include youtube_dl_gui/data *.png *.ico
+recursive-include youtube_dl_gui/data *.png *.ico *.svg
 recursive-include youtube_dl_gui/locale *.po
 
 recursive-exclude youtube_dl_gui/locale *.mo

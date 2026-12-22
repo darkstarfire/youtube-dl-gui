@@ -4,6 +4,7 @@
 
 
 import sys
+import time
 import unittest
 from pathlib import Path
 from threading import RLock, Thread
@@ -12,105 +13,137 @@ from unittest import mock
 PATH = Path(__file__).parent
 sys.path.insert(0, str(PATH.parent))
 
-from youtube_dl_gui.downloadmanager import (
+from youtube_dl_gui.downloaders import YoutubeDLDownloader
+from youtube_dl_gui.downloadmanager import DownloadManager, Worker
+from youtube_dl_gui.events import ItemChanged, QueueFinished, QueueStopping
+from youtube_dl_gui.ffmpegmanager import FFmpegLocation
+from youtube_dl_gui.models import (
     DownloadItem,
     DownloadList,
-    DownloadManager,
-    Worker,
+    DownloadState,
     synchronized,
 )
-from youtube_dl_gui.ffmpegmanager import FFmpegLocation
+
+SLEEP = ["-c", "import time; print('[x] 1', flush=True); time.sleep(30)"]
 
 
 class TestDownloadManager(unittest.TestCase):
-    @mock.patch("youtube_dl_gui.downloadmanager.DownloadManager", autospec=True)
-    def test_init_check_sig(self, mock_dwlmng):
-        dwn_manager = mock_dwlmng(parent=None, download_list=[], opt_manager=None)
-        dwn_manager._running = True
-        self.assertIsInstance(dwn_manager, DownloadManager)
-        self.assertTrue(dwn_manager._running)
+    """Run real processes using the Python interpreter as the CLI Backend."""
 
-    @mock.patch("youtube_dl_gui.downloadmanager.Worker")
-    @mock.patch("youtube_dl_gui.mainframe.MainFrame")
-    @mock.patch("youtube_dl_gui.optionsmanager.OptionsManager")
-    def test_downloadmanager(self, mock_opt_manager, mock_mainframe, mock_worker):
-        config_path = "/home/user/.config"
-        dwl_list = DownloadList(
-            [
-                DownloadItem("url1", ["-v", "-F"]),
-                DownloadItem("url2", ["-v", "-F"]),
-                DownloadItem("url3", ["-v", "-F"]),
-            ]
+    def setUp(self):
+        self.events = []
+        self.manager = None
+        self.addCleanup(self.stop)
+
+    def stop(self):
+        if self.manager is not None and self.manager.is_alive():
+            self.manager.stop_downloads()
+            self.manager.join(20)
+
+    def start(self, *scripts, workers_number=1):
+        self.items = [
+            DownloadItem(f"url{index}", script) for index, script in enumerate(scripts)
+        ]
+        self.downloads = DownloadList(list(self.items))
+        options = {"workers_number": workers_number, "disable_update": True}
+
+        with mock.patch(
+            "youtube_dl_gui.downloadmanager.get_backend_path",
+            return_value=Path(sys.executable),
+        ), mock.patch("youtube_dl_gui.downloadmanager.find_ffmpeg", return_value=None):
+            self.manager = DownloadManager(
+                self.downloads, mock.Mock(options=options), emit=self.events.append
+            )
+
+    def wait(self, condition):
+        limit = time.monotonic() + 20
+        while not condition():
+            self.assertLess(time.monotonic(), limit)
+            time.sleep(0.02)
+
+    def get_states(self):
+        return [item.state for item in self.items]
+
+    def finish(self) -> QueueFinished:
+        self.manager.join(20)
+        self.assertFalse(self.manager.is_alive())
+        self.assertIsInstance(self.events[-1], QueueFinished)
+        return self.events[-1]
+
+    def test_all_items(self):
+        self.start(["-c", ""], ["-c", "import sys; sys.exit('ERROR: x: bad')"])
+        event = self.finish()
+
+        self.assertEqual((event.successful, event.stopped), (1, False))
+        self.assertEqual(
+            self.get_states(), [DownloadState.COMPLETED, DownloadState.FAILED]
         )
-        opt_manager = mock_opt_manager(config_path)
-        opt_manager.options = {
-            "youtubedl_path": config_path,
-            "workers_number": 3,
-            "disable_update": True,
-        }
-        parent = mock_mainframe(opt_manager)
-        mock_worker.available.return_value = True
-        # End thread for this test like daemon
-        # TODO: Finished join the thread
-        dwn_manager = DownloadManager(parent, dwl_list, opt_manager, daemon=True)
+        self.assertEqual(self.items[1].error_message, "x: bad")
+        self.assertIn(ItemChanged(self.items[0].object_id), self.events)
 
-        self.assertTrue(dwn_manager._running)
-        self.assertEqual(dwn_manager.name, "DownloadManager")
-        self.assertEqual(len(dwn_manager._workers), 3)
-        dwn_manager.stop_downloads()
-        self.assertFalse(dwn_manager._running)
-        self.assertTrue(dwn_manager._jobs_done())
+    def test_cancel_only_one_item(self):
+        self.start(SLEEP, ["-c", ""])
+        self.wait(lambda: self.items[0].state.is_active)
+        self.manager.cancel(self.items[1].object_id)  # It's not active
+        self.assertIs(self.items[1].state, DownloadState.QUEUED)
+        self.manager.cancel(self.items[0].object_id)
+        event = self.finish()
 
-    @mock.patch("youtube_dl_gui.downloadmanager.Worker")
-    def test_item_is_active_before_download(self, mock_worker):
-        """A worker that fails immediately must have the last word."""
-        dwl_list = DownloadList([DownloadItem("url", [])])
-        stages = []
-
-        def download(url, options, object_id):
-            stages.append(dwl_list.get_item(object_id).stage)
-            dwl_list.change_stage(object_id, "Error")
-
-        mock_worker.return_value.available.return_value = True
-        mock_worker.return_value.download.side_effect = download
-        mock_worker.return_value.successful = 0
-        opt_manager = mock.Mock(
-            options={
-                "youtubedl_path": ".",
-                "workers_number": 1,
-                "disable_update": True,
-            }
+        self.assertFalse(event.stopped)
+        self.assertEqual(
+            self.get_states(), [DownloadState.CANCELLED, DownloadState.COMPLETED]
         )
-        manager = DownloadManager(mock.Mock(), dwl_list, opt_manager, daemon=True)
-        manager.join(10)
 
-        self.assertFalse(manager.is_alive())
-        self.assertEqual(stages, ["Active"])
-        self.assertEqual(dwl_list.get_items()[0].stage, "Error")
+    def test_stop_keeps_the_queued_items(self):
+        self.start(SLEEP, SLEEP, ["-c", ""], workers_number=2)
+        self.wait(lambda: all(item.state.is_active for item in self.items[:2]))
+        self.manager.stop_downloads()
 
-    def test_worker_missing_binary(self):
-        """The item gets the error when the CLI Backend does not exist."""
+        self.assertTrue(self.finish().stopped)
+        self.assertIn(QueueStopping(), self.events)
+        self.assertEqual(
+            self.get_states(),
+            [DownloadState.CANCELLED, DownloadState.CANCELLED, DownloadState.QUEUED],
+        )
+
+    def test_paused_items_are_ignored(self):
+        self.start(SLEEP, ["-c", ""])
+        self.downloads.change_state(self.items[1].object_id, DownloadState.PAUSED)
+        self.wait(lambda: self.items[0].state.is_active)
+        self.manager.cancel(self.items[0].object_id)
+        self.finish()
+        self.assertIs(self.items[1].state, DownloadState.PAUSED)
+
+
+class TestWorker(unittest.TestCase):
+    def run_worker(self, path: str) -> DownloadItem:
         item = DownloadItem("url", [])
-        worker = Worker(mock.Mock(), str(PATH / "missing" / "yt-dlp"), worker=1)
-        reported = []
+        self.worker = Worker(DownloadList([item]), path)
+        self.worker.download(item, item.options)
+        while not self.worker.available():
+            self.worker.join(0.05)
+        self.worker.close()
+        self.worker.join(10)
+        self.assertFalse(self.worker.is_alive())
+        return item
 
-        with mock.patch.object(
-            worker,
-            "_talk_to_gui",
-            side_effect=lambda _signal, data: reported.append(data),
-        ):
-            worker.download(item.url, item.options, item.object_id)
-            while not worker.available():
-                worker.join(0.05)
-            worker.close()
-            worker.join(10)
+    def test_missing_binary(self):
+        """The item gets the error when the CLI Backend does not exist."""
+        item = self.run_worker(str(PATH / "missing" / "yt-dlp"))
 
-        for data in reported:
-            item.update_stats(data)
-
-        self.assertEqual(worker.successful, 0)
-        self.assertEqual(item.stage, "Error")
+        self.assertEqual(self.worker.successful, 0)
+        self.assertIs(item.state, DownloadState.FAILED)
         self.assertIn("Failed to start CLI Backend", item.error_message)
+
+    def test_unexpected_error(self):
+        """The item must not be active forever."""
+        with mock.patch.object(
+            YoutubeDLDownloader, "download", side_effect=RuntimeError("bug")
+        ):
+            item = self.run_worker("yt-dlp")
+
+        self.assertIs(item.state, DownloadState.FAILED)
+        self.assertIn("bug", item.error_message)
 
 
 class TestCheckBinaries(unittest.TestCase):
@@ -137,11 +170,10 @@ class TestCheckBinaries(unittest.TestCase):
         ) as mock_update, mock.patch(f"{module}.find_ffmpeg", return_value=ffmpeg):
             worker = mock_worker.return_value
             worker.successful = 0
-            worker.download.side_effect = lambda *args: dwl_list.change_stage(
-                args[2], "Completed"
+            worker.download.side_effect = lambda item, _options: dwl_list.change_state(
+                item.object_id, DownloadState.COMPLETED
             )
             manager = DownloadManager(
-                mock.Mock(update_thread=None),
                 dwl_list,
                 opt_manager,
                 daemon=True,

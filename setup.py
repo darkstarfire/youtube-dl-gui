@@ -267,9 +267,13 @@ cmdclass = {
     "no_updates": BuildNoUpdate,
 }
 
-# Add pixmaps icons (*.png) & i18n files
+# Add icons (*.png, *.svg) & i18n files
 package_data = {
-    youtube_dl_gui.__packagename__: ["data/pixmaps/*.png", "locale/*/LC_MESSAGES/*.mo"]
+    youtube_dl_gui.__packagename__: [
+        "data/pixmaps/*.png",
+        "data/svg/*/*.svg",
+        "locale/*/LC_MESSAGES/*.mo",
+    ]
 }
 
 
@@ -343,7 +347,7 @@ if __name__ == "__main__":
         install_requires=[
             "pypubsub>=4.0.3",
             "numpy",
-            "wxPython<=4.2.1,>=4.0.7.post2",
+            "wxPython<=4.2.1,>=4.2.0",
         ],
         extras_require={
             "binaries": ["polib>=1.1.0", "pyinstaller<=5.12.0,>=3.6"],

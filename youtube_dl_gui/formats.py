@@ -1,10 +1,10 @@
 from __future__ import annotations
 
-from typing import Callable
 
-import wx
+def _(message: str) -> str:
+    """Mark the message for gettext. The user interface translates it."""
+    return message
 
-_: Callable[[str], str] = wx.GetTranslation
 
 OUTPUT_FORMATS: dict[str, str] = {
     "0": _("ID"),

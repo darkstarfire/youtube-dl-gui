@@ -2,26 +2,29 @@
 from __future__ import annotations
 
 import os
-from pathlib import Path
-from typing import Any, Callable, Iterable
+from typing import Any, Callable
 
 import wx
 import wx.adv
+import wx.dataview
 
 # noinspection PyPep8Naming
 from pubsub import pub as Publisher
-from wx.lib.mixins.listctrl import ListCtrlAutoWidthMixin
 
+from .controller import EVENT_TOPIC, ITEMS_TOPIC, LIST_TOPIC, QueueController
 from .darktheme import dark_mode
-from .downloadmanager import (
-    MANAGER_PUB_TOPIC,
-    WORKER_PUB_TOPIC,
-    DownloadItem,
-    DownloadList,
-    DownloadManager,
+from .events import (
+    Component,
+    Event,
+    QueueFinished,
+    QueueStopping,
+    RequirementsChecked,
+    UpdateFailed,
+    UpdateProgress,
+    UpdateStarted,
+    UpdateSucceeded,
 )
-from .ffmpegmanager import FFmpegLocation, find_ffmpeg, get_install_size
-from .formats import AUDIO_FORMATS, DEFAULT_FORMATS, FORMATS, VIDEO_FORMATS
+from .ffmpegmanager import FFMPEG_BIN, FFmpegLocation, get_install_size
 from .info import (
     __appname__,
     __author__,
@@ -30,190 +33,31 @@ from .info import (
     __maintainer__,
     __projecturl__,
 )
+from .labels import get_summary
 from .logmanager import LogManager
-from .optionsframe import OptionsFrame
+from .models import DownloadItem, DownloadState
+from .optionsframe import PreferencesDialog
 from .optionsmanager import OptionsManager
-from .parsers import OptionsParser
-from .updatemanager import UPDATE_PUB_TOPIC, UpdateThread
+from .panels import LARGE, MEDIUM, ActionBar, AddPanel, Footer, QueuePanel
+from .presets import needs_ffmpeg
 from .utils import (
-    YOUTUBEDL_BIN,
+    IS_WINDOWS,
     build_command,
     get_icon_file,
-    get_key,
-    get_pixmaps_dir,
     get_time,
     open_file,
     shutdown_sys,
 )
 from .version import __version__
-from .widgets import (
-    ButtonsChoiceDialog,
-    ClipDialog,
-    ExtComboBox,
-    ListBoxComboPopup,
-    LogGUI,
-    MessageDialog,
-    ShutdownDialog,
-)
+from .widgets import ClipDialog, LogGUI, MessageDialog, ShutdownDialog
 
 _: Callable[[str], str] = wx.GetTranslation
 
-
-class ListCtrl(wx.ListCtrl, ListCtrlAutoWidthMixin):
-
-    """Custom ListCtrl widget.
-
-    Args:
-        columns (dict): See MainFrame class STATUSLIST_COLUMNS attribute.
-
-    """
-
-    def __init__(self, columns: dict[str, tuple[int, str, int, bool]], *args, **kwargs):
-        super().__init__(*args, **kwargs)
-        ListCtrlAutoWidthMixin.__init__(self)
-        self.columns = columns
-        self._list_index = 0
-        self._map_id: dict[int, int] = {}
-        self._url_list: set[str] = set()
-        self._set_columns()
-
-    def remove_row(self, row_number: int):
-        self.DeleteItem(row_number)
-        total = len(self._map_id)
-        for row in range(row_number, total - 1):
-            self._map_id[row] = self._map_id[row + 1]
-        del self._map_id[total - 1]
-        self._list_index -= 1
-
-    def move_item_up(self, row_number: int):
-        self._move_item(row_number, row_number - 1)
-
-    def move_item_down(self, row_number: int):
-        self._move_item(row_number, row_number + 1)
-
-    def _move_item(self, cur_row: int, new_row: int):
-        self.Freeze()
-        item = self.GetItem(cur_row)
-        self.DeleteItem(cur_row)
-
-        item.SetId(new_row)
-        self.InsertItem(item)
-        # Swap Data associated (Python Data Mixing)
-        self._map_id[new_row], self._map_id[cur_row] = (
-            self._map_id[cur_row],
-            self._map_id[new_row],
-        )
-
-        self.Select(new_row)
-        self.Thaw()
-        # self.SetFocus()
-
-    def has_url(self, url: str):
-        """Returns True if the url is aleady in the ListCtrl else False.
-
-        Args:
-            url (string): URL string.
-
-        """
-        return url in self._url_list
-
-    def bind_item(self, download_item: DownloadItem):
-        self.InsertItem(self._list_index, download_item.url)
-
-        self.SetItemData(self._list_index, download_item.object_id)
-        self._map_id[self._list_index] = download_item.object_id
-
-        self._update_from_item(self._list_index, download_item)
-
-        self._list_index += 1
-
-    def GetItemData(self, row_index_selected: int) -> int | None:
-        return self._map_id.get(row_index_selected, None)
-
-    def _update_from_item(self, row: int, download_item: DownloadItem):
-        progress_stats = download_item.progress_stats
-
-        for key in self.columns:
-            column = self.columns[key][0]
-
-            if key == "status":
-                # Not the best place but we build the full status here
-                status = progress_stats["status"]
-
-                if progress_stats["playlist_index"]:
-                    status += (
-                        f' {progress_stats["playlist_index"]}'
-                        f'/{progress_stats["playlist_size"]}'
-                    )
-
-                if download_item.error_message:
-                    status += f": {download_item.error_message}"
-
-                self.SetItem(row, column, status)
-            else:
-                self.SetItem(row, column, progress_stats[key])
-
-    def clear(self):
-        """Clear the ListCtrl widget & reset self._list_index and
-        self._url_list."""
-        self.DeleteAllItems()
-        self._list_index = 0
-        self._url_list = set()
-
-    def is_empty(self):
-        """Returns True if the list is empty else False."""
-        return self._list_index == 0
-
-    def get_selected(self) -> int:
-        return self.GetNextItem(-1, wx.LIST_NEXT_ALL, wx.LIST_STATE_SELECTED)
-
-    def get_all_selected(self) -> list[int]:
-        return [index for index in range(self._list_index) if self.IsSelected(index)]
-
-    def deselect_all(self):
-        for index in range(self._list_index):
-            self.Select(index, on=0)
-
-    def get_next_selected(self, start: int = -1, reverse: bool = False) -> int:
-        if start == -1:
-            start = self._list_index - 1 if reverse else 0
-        elif reverse:
-            start -= 1
-        else:
-            start += 1
-
-        end = -1 if reverse else self._list_index
-        step = -1 if reverse else 1
-
-        return next(
-            (index for index in range(start, end, step) if self.IsSelected(index)), -1
-        )
-
-    def _set_columns(self):
-        """Initializes ListCtrl columns.
-        See MainFrame STATUSLIST_COLUMNS attribute for more info."""
-        for column_item in sorted(self.columns.values()):
-            self.InsertColumn(column_item[0], column_item[1], width=wx.LIST_AUTOSIZE)
-
-            # If the column width obtained from wxLIST_AUTOSIZE
-            # is smaller than the minimum allowed column width
-            # then set the column width to the minimum allowed size
-            if self.GetColumnWidth(column_item[0]) < column_item[2]:
-                self.SetColumnWidth(column_item[0], column_item[2])
-
-            # Set auto-resize if enabled
-            if column_item[3]:
-                self.setResizeColumn(column_item[0])
+FFMPEG_HELP_URL = "https://ffmpeg.org/about.html"
 
 
 class MainFrame(wx.Frame):
     """Main window class.
-
-    This class is responsible for creating the main app window
-    and binding the events.
-
-    Attributes:
-        FRAMES_MIN_SIZE (tuple): Tuple that contains the minumum width, height of the frame.
 
     Args:
         opt_manager (optionsmanager.OptionsManager): Object responsible for
@@ -222,862 +66,705 @@ class MainFrame(wx.Frame):
         log_manager (logmanager.LogManager): Object responsible for handling
             the log stuff.
 
-        _parent (wx.Window): Frame parent.
+        parent (wx.Window): Frame parent.
 
     """
 
-    FRAMES_MIN_SIZE = (560, 360)
+    FRAMES_MIN_SIZE = (720, 480)
+    MESSAGE_TIMEOUT = 6000  # milliseconds
 
     def __init__(
         self,
         opt_manager: OptionsManager,
         log_manager: LogManager | None = None,
-        _parent: wx.Window | None = None,
+        parent: wx.Window | None = None,
     ):
         super().__init__(
-            _parent,
-            wx.ID_ANY,
-            __appname__,
-            size=opt_manager.options.get("main_win_size", OptionsManager.MAIN_WIN_SIZE),
+            parent,
+            title=__appname__,
+            size=wx.Size(*opt_manager.options["main_win_size"]),
         )
-
-        # Labels area: Strings for the widgets labels.
-        self.URLS_LABEL = _("Enter URLs below")
-        self.UPDATE_LABEL = _("Update")
-        self.SETTINGS_LABEL = _("Setting")
-        self.OPTIONS_LABEL = _("Options")
-        self.STOP_LABEL = _("Stop")
-        self.INFO_LABEL = _("Info")
-        self.WELCOME_MSG = _("Welcome")
-        self.WARNING_LABEL = _("Warning")
-        self.ADD_LABEL = _("Add")
-        self.DOWNLOAD_LIST_LABEL = _("Download list")
-        self.DELETE_LABEL = _("Delete")
-        self.PLAY_LABEL = _("Play")
-        self.UP_LABEL = _("Up")
-        self.DOWN_LABEL = _("Down")
-        self.RELOAD_LABEL = _("Reload")
-        self.PAUSE_LABEL = _("Pause")
-        self.START_LABEL = _("Start")
-        self.ABOUT_LABEL = _("About")
-        self.VIEWLOG_LABEL = _("View Log")
-
-        self.SUCC_REPORT_MSG = _(
-            "Downloaded {0} URL(s) in {1} "
-            "day(s) {2} hour(s) {3} minute(s) {4} second(s)"
-        )
-        self.DL_COMPLETED_MSG = _("Downloads completed")
-        self.URL_REPORT_MSG = _(
-            "Total Progress: {0:.1f}% | Queued ({1}) Paused ({2}) Active ({3}) "
-            "Completed ({4}) Error ({5})"
-        )
-        self.CLOSING_MSG = _("Stopping downloads")
-        self.CLOSED_MSG = _("Downloads stopped")
-        self.PROVIDE_URL_MSG = _("You need to provide at least one URL")
-        self.DOWNLOAD_STARTED = _("Downloads started")
-        self.CHOOSE_DIRECTORY = _("Choose Directory")
-
-        self.DOWNLOAD_ACTIVE = _(
-            "Download in progress. Please wait for all downloads to complete"
-        )
-        self.UPDATE_ACTIVE = _("Update already in progress")
-
-        self.UPDATING_MSG = _("Downloading latest CLI Backend. Please wait...")
-        self.UPDATE_ERR_MSG = _("CLI Backend download failed [{0}]")
-        self.UPDATE_SUCC_MSG = _("Successfully downloaded CLI Backend.")
-        self.FFMPEG_LABEL = _("Install or update FFmpeg")
-        self.FFMPEG_UPDATING_MSG = _("Downloading FFmpeg: {0}%")
-        self.FFMPEG_ERR_MSG = _("FFmpeg installation failed [{0}]")
-        self.FFMPEG_SUCC_MSG = _("Successfully installed FFmpeg.")
-
-        self.OPEN_DIR_ERR = _(
-            "Unable to open directory: '{dir}'. " "The specified path does not exist"
-        )
-        self.SHUTDOWN_ERR = _(
-            "Error while shutting down. " "Make sure you typed the correct password"
-        )
-        self.SHUTDOWN_MSG = _("Shutting down system")
-
-        self.VIDEO_LABEL = _("Title")
-        self.EXTENSION_LABEL = _("Extension")
-        self.SIZE_LABEL = _("Size")
-        self.PERCENT_LABEL = _("Percent")
-        self.ETA_LABEL = _("ETA")
-        self.SPEED_LABEL = _("Speed")
-        self.STATUS_LABEL = _("Status")
-
-        # STATUSLIST_COLUMNS
-        #
-        # Dictionary which contains the columns for the wxListCtrl widget.
-        # Each key represents a column and holds informations about itself.
-        # Structure informations:
-        #  column_key: (column_number, column_label, minimum_width, is_resizable)
-        #
-        self.STATUSLIST_COLUMNS: dict[str, tuple[int, str, int, bool]] = {
-            "filename": (0, self.VIDEO_LABEL, 180, True),
-            "extension": (1, self.EXTENSION_LABEL, 80, False),
-            "filesize": (2, self.SIZE_LABEL, 80, False),
-            "percent": (3, self.PERCENT_LABEL, 80, False),
-            "eta": (4, self.ETA_LABEL, 90, False),
-            "speed": (5, self.SPEED_LABEL, 90, False),
-            "status": (6, self.STATUS_LABEL, 90, False),
-        }
-
         self.opt_manager = opt_manager
         self.log_manager = log_manager
-        self.download_manager: DownloadManager | None = None
-        self.update_thread: UpdateThread | None = None
+        self.controller = QueueController(opt_manager, log_manager)
         self.app_icon: wx.Icon | None = None
 
-        self._download_list = DownloadList()
-
+        self._dark_mode: bool = opt_manager.options["dark_mode"]
         # Ask for the FFmpeg download only once in this session
-        self._ffmpeg_asked: bool = False
+        self._ffmpeg_asked = False
+        # Replaces the summary of the queue until the next change
+        self._message = ""
+        self._message_timer = wx.Timer(self)
+        # Buttons and handler of the visible notice
+        self._notice = ""
+        self._notice_handlers: dict[int, Callable[[], None]] = {}
 
-        # Set up youtube-dl options parser
-        self._options_parser = OptionsParser()
-
-        # Get the pixmaps directory
-        self._pixmaps_path: str | None = get_pixmaps_dir()
-
-        # Set the Timer
-        self._app_timer = wx.Timer(self)
-
-        # Set the app icon
-        app_icon_path: str | None = get_icon_file()
+        app_icon_path = get_icon_file()
         if app_icon_path:
             self.app_icon = wx.Icon(app_icon_path, wx.BITMAP_TYPE_PNG)
             self.SetIcon(self.app_icon)
 
-        bitmap_data = (
-            ("down", "arrow_down_32px.png"),
-            ("up", "arrow_up_32px.png"),
-            ("play", "camera_32px.png"),
-            ("start", "cloud_download_32px.png"),
-            ("delete", "delete_32px.png"),
-            ("folder", "folder_32px.png"),
-            ("pause", "pause_32px.png"),
-            ("resume", "play_arrow_32px.png"),
-            ("reload", "reload_32px.png"),
-            ("settings", "settings_20px.png"),
-            ("stop", "stop_32px.png"),
-        )
-
-        self._bitmaps: dict[str, wx.Bitmap] = {
-            target: wx.Bitmap(str(Path(self._pixmaps_path or ".").joinpath(name)))
-            for target, name in bitmap_data
-        }
-
-        # Set the data for all the wx.Button items
-        # name, label, size, event_handler
-        buttons_data = (
-            ("delete", self.DELETE_LABEL, (-1, -1), self._on_delete, wx.BitmapButton),
-            ("play", self.PLAY_LABEL, (-1, -1), self._on_play, wx.BitmapButton),
-            ("up", self.UP_LABEL, (-1, -1), self._on_arrow_up, wx.BitmapButton),
-            ("down", self.DOWN_LABEL, (-1, -1), self._on_arrow_down, wx.BitmapButton),
-            ("reload", self.RELOAD_LABEL, (-1, -1), self._on_reload, wx.BitmapButton),
-            ("pause", self.PAUSE_LABEL, (-1, -1), self._on_pause, wx.BitmapButton),
-            ("start", self.START_LABEL, (-1, -1), self._on_start, wx.BitmapButton),
-            (
-                "settings",
-                self.SETTINGS_LABEL,
-                (-1, -1),
-                self._on_settings,
-                wx.BitmapButton,
-            ),
-            ("savepath", "...", (35, -1), self._on_savepath, wx.Button),
-            ("add", self.ADD_LABEL, (-1, -1), self._on_add, wx.Button),
-        )
-
-        # Set the data for the settings menu item
-        # label, event_handler
-        settings_menu_data = (
-            (self.OPTIONS_LABEL, self._on_options),
-            (self.UPDATE_LABEL, self._on_update),
-            (self.FFMPEG_LABEL, self._on_update_ffmpeg),
-            (self.VIEWLOG_LABEL, self._on_viewlog),
-            (self.ABOUT_LABEL, self._on_about),
-        )
-
-        statuslist_menu_data = (
-            (_("Get URL"), self._on_geturl),
-            (_("Get command"), self._on_getcmd),
-            (_("Clip Multimedia"), self._on_clip),
-            (_("Open destination"), self._on_open_dest),
-            (_("Re-enter"), self._on_reenter),
-            (_("Show error details"), self._on_show_error),
-        )
-
-        # Is Dark Theme
-        self._dark_mode = self.opt_manager.options.get("dark_mode", False)
-
-        # Create options frame
-        self._options_frame = OptionsFrame(self, self._dark_mode)
-
-        # Create frame components
         self._panel = wx.Panel(self)
-
-        self._url_text = self._create_statictext(self.URLS_LABEL)
-
-        self._url_list = self._create_textctrl(
-            wx.TE_MULTILINE | wx.TE_DONTWRAP, self._on_urllist_edit
+        self.add_panel = AddPanel(self._panel, self._dark_mode)
+        self.info_bar = wx.InfoBar(self._panel)
+        self.queue_panel = QueuePanel(
+            self._panel, self.controller.downloads, self._dark_mode
         )
-
-        self._folder_icon = self._create_static_bitmap(
-            self._bitmaps["folder"], self._on_open_path
-        )
-
-        self._path_combobox = ExtComboBox(self._panel, 5, style=wx.CB_READONLY)
-
-        FORMATS["0"] = _("default")
-        DEFAULT_FORMATS["0"] = _("default")
-
-        self._videoformat_combobox = wx.ComboCtrl(
-            self._panel, size=(180, -1), style=wx.CB_READONLY
-        )
-        self._popup_ctrl = ListBoxComboPopup(
-            self._videoformat_combobox, self._dark_mode
-        )
-        self._videoformat_combobox.SetPopupControl(self._popup_ctrl)
-
-        self._download_text = self._create_statictext(self.DOWNLOAD_LIST_LABEL)
-        self._status_list = ListCtrl(
-            self.STATUSLIST_COLUMNS,
-            parent=self._panel,
-            style=wx.LC_REPORT | wx.LC_HRULES | wx.LC_VRULES,
-        )
-
-        # Dictionary to store all the buttons
-        self._buttons = {}
-
-        for item in buttons_data:
-            name, label, size, evt_handler, parent = item
-
-            button = parent(self._panel, size=size)
-
-            if parent == wx.Button:
-                button.SetLabel(label)
-            elif parent == wx.BitmapButton:
-                button.SetToolTip(wx.ToolTip(label))
-
-            if name in self._bitmaps:
-                button.SetBitmap(self._bitmaps[name], wx.TOP)
-
-            if evt_handler is not None:
-                button.Bind(wx.EVT_BUTTON, evt_handler)
-
-            self._buttons[name] = button
-
-        self._status_bar = self.CreateStatusBar()
-
-        # Create extra components
-        self._settings_menu = self._create_menu_item(settings_menu_data)
-        self._statuslist_menu = self._create_menu_item(statuslist_menu_data)
-
-        # Overwrite the menu hover event to avoid changing the statusbar
-        self.Bind(wx.EVT_MENU_HIGHLIGHT, lambda event: None)
-
-        # Bind extra events
-        self.Bind(
-            wx.EVT_LIST_ITEM_RIGHT_CLICK,
-            self._on_statuslist_right_click,
-            self._status_list,
-        )
-        self.Bind(wx.EVT_TEXT, self._update_savepath, self._path_combobox)
-        self.Bind(
-            wx.EVT_LIST_ITEM_SELECTED, self._update_pause_button, self._status_list
-        )
-        self.Bind(
-            wx.EVT_LIST_ITEM_DESELECTED, self._update_pause_button, self._status_list
-        )
-        self.Bind(wx.EVT_CLOSE, self._on_close)
-        self.Bind(wx.EVT_TIMER, self._on_timer, self._app_timer)
-
-        self._videoformat_combobox.Bind(wx.EVT_COMBOBOX, self._update_videoformat)
-        self._videoformat_combobox.Bind(
-            wx.EVT_COMBOBOX_CLOSEUP, self._update_videoformat
-        )
-
-        # Set threads wxCallAfter handlers
-        self._set_publisher(self._update_handler, UPDATE_PUB_TOPIC)
-        self._set_publisher(self._download_worker_handler, WORKER_PUB_TOPIC)
-        self._set_publisher(self._download_manager_handler, MANAGER_PUB_TOPIC)
-
-        # Set up extra stuff
-        self.Center()
-        self.SetMinSize(self.FRAMES_MIN_SIZE)
-
-        self._status_bar_write(self.WELCOME_MSG)
-
-        self._update_videoformat_combobox()
-        self._path_combobox.LoadMultiple(
-            self.opt_manager.options.get("save_path_dirs", [])
-        )
-        self._path_combobox.SetValue(self.opt_manager.options.get("save_path", "."))
-        self._update_savepath(None)
+        self.action_bar = ActionBar(self._panel, self._dark_mode)
+        self.footer = Footer(self._panel, self._dark_mode)
 
         self._set_layout()
-        # Set Dark Theme
+        self._bind_events()
+        self.load_options()
         dark_mode(self._panel, self._dark_mode)
-        dark_mode(self._options_frame.panel, self._dark_mode)
 
-        if os.name == "nt":
-            self._videoformat_combobox.SetForegroundColour("Black")
+        self.SetMinSize(self.FromDIP(wx.Size(*self.FRAMES_MIN_SIZE)))
+        self.Center()
+        self._update_actions()
+        self.add_panel.urls.SetFocus()
 
-        self._url_list.SetFocus()
+        Publisher.subscribe(self._on_queue_list, LIST_TOPIC)
+        Publisher.subscribe(self._on_queue_items, ITEMS_TOPIC)
+        Publisher.subscribe(self._on_backend_event, EVENT_TOPIC)
 
-    @staticmethod
-    def _create_menu_item(items: Iterable[tuple[str, Any]]) -> wx.Menu:
-        menu = wx.Menu()
+    def _set_layout(self) -> None:
+        large, medium = self.FromDIP(LARGE), self.FromDIP(MEDIUM)
+        sides = wx.EXPAND | wx.LEFT | wx.RIGHT
 
-        for label, evt_handler in items:
-            menu_item = menu.Append(-1, label)
+        sizer = wx.BoxSizer(wx.VERTICAL)
+        sizer.Add(self.add_panel, 0, wx.EXPAND | wx.ALL, large)
+        sizer.Add(self.info_bar, 0, wx.EXPAND)
+        sizer.Add(self.queue_panel, 1, sides, large)
+        sizer.Add(self.action_bar, 0, sides | wx.TOP, large)
+        sizer.Add(wx.StaticLine(self._panel), 0, wx.EXPAND | wx.TOP | wx.BOTTOM, medium)
+        sizer.Add(self.footer, 0, sides | wx.BOTTOM, large)
+        self._panel.SetSizer(sizer)
 
-            menu.Bind(wx.EVT_MENU, evt_handler, menu_item)
+    def _bind_events(self) -> None:
+        add, queue, actions = self.add_panel, self.queue_panel, self.action_bar
 
-        return menu
+        for button, handler in (
+            (add.download_button, lambda: self._download()),
+            (add.download_menu_button, self._show_download_menu),
+            (add.browse_button, self._choose_path),
+            (add.open_button, self._open_path),
+            (queue.retry_button, lambda: self._run_on_selection(self.controller.retry)),
+            (queue.log_button, self.show_log),
+            (actions.pause, self._toggle_pause),
+            (
+                actions.cancel,
+                lambda: self._run_on_selection(self.controller.cancel),
+            ),
+            (actions.remove, self._remove),
+            (actions.open_file, self._open_file),
+            (actions.clear, self.controller.remove_completed),
+            (actions.more, lambda: self._show_item_menu(actions.more)),
+            (self.footer.run, self._toggle_queue),
+            (self.footer.settings, self._show_settings_menu),
+        ):
+            button.Bind(wx.EVT_BUTTON, lambda _event, handler=handler: handler())
 
-    def _on_statuslist_right_click(self, event):
-        selected = event.GetIndex()
+        add.preset.Bind(wx.EVT_CHOICE, self._on_preset)
+        add.path.Bind(wx.EVT_COMBOBOX, self._on_path)
+        self.info_bar.Bind(wx.EVT_BUTTON, self._on_notice_button)
 
-        if selected != -1:
-            self._status_list.deselect_all()
-            self._status_list.Select(selected, on=1)
-
-            download_item = self._download_list.get_item(
-                self._status_list.GetItemData(selected)
-            )
-            # It's the last item of the menu, see statuslist_menu_data
-            menu_items = self._statuslist_menu.GetMenuItems()
-            menu_items[-1].Enable(
-                download_item is not None and bool(download_item.error_message)
-            )
-
-            self.PopupMenu(self._statuslist_menu)
-
-    # noinspection PyUnusedLocal
-    def _on_show_error(self, event):
-        selected = self._status_list.get_selected()
-
-        if selected != -1:
-            download_item = self._download_list.get_item(
-                self._status_list.GetItemData(selected)
-            )
-
-            if download_item and download_item.error_message:
-                self._create_popup(
-                    f"{download_item.url}\n\n{download_item.error_message}",
-                    _(download_item.progress_stats["status"]),
-                    wx.OK | wx.ICON_ERROR,
-                )
-
-    # noinspection PyUnusedLocal
-    def _on_reenter(self, event):
-        selected = self._status_list.get_selected()
-
-        if selected != -1:
-            object_id: int | None = self._status_list.GetItemData(selected)
-            download_item = self._download_list.get_item(object_id)
-
-            if download_item and download_item.stage != "Active":
-                self._status_list.remove_row(selected)
-                self._download_list.remove(object_id)
-
-                options = self._options_parser.parse(self.opt_manager.options)
-
-                download_item = DownloadItem(download_item.url, options)
-                download_item.path = self.opt_manager.options["save_path"]
-
-                if not self._download_list.has_item(download_item.object_id):
-                    self._status_list.bind_item(download_item)
-                    self._download_list.insert(download_item)
-
-    def reset(self):
-        self._update_videoformat_combobox()
-        self._path_combobox.LoadMultiple(self.opt_manager.options["save_path_dirs"])
-        self._path_combobox.SetValue(self.opt_manager.options["save_path"])
-
-    # noinspection PyUnusedLocal
-    def _on_open_dest(self, event):
-        selected = self._status_list.get_selected()
-
-        if selected != -1:
-            object_id = self._status_list.GetItemData(selected)
-            download_item = self._download_list.get_item(object_id)
-
-            if download_item.path:
-                open_file(download_item.path)
-
-    # noinspection PyUnusedLocal
-    def _on_open_path(self, event):
-        open_file(self._path_combobox.GetValue())
-
-    def _copy_to_clipboard(self, text: str):
-        clipdata = wx.TextDataObject()
-        clipdata.SetText(text)
-        wx.TheClipboard.Open()
-        wx.TheClipboard.SetData(clipdata)
-        wx.TheClipboard.Close()
-
-    # noinspection PyUnusedLocal
-    def _on_geturl(self, event):
-        selected = self._status_list.get_selected()
-
-        if selected != -1:
-            object_id = self._status_list.GetItemData(selected)
-            download_item = self._download_list.get_item(object_id)
-
-            url = download_item.url
-
-            if not wx.TheClipboard.IsOpened():
-                self._copy_to_clipboard(url)
-
-    # noinspection PyUnusedLocal
-    def _on_getcmd(self, event):
-        selected = self._status_list.get_selected()
-
-        if selected != -1:
-            object_id = self._status_list.GetItemData(selected)
-            download_item = self._download_list.get_item(object_id)
-
-            cmd = build_command(
-                download_item.options,
-                download_item.url,
-                self.opt_manager.options.get("cli_backend", YOUTUBEDL_BIN),
-            )
-
-            if not wx.TheClipboard.IsOpened():
-                self._copy_to_clipboard(cmd)
-
-    def _on_clip(self, event):
-        """
-        Add external downloader args options
-        to the end of the list options if ID_OK
-        """
-        index = self._status_list.get_next_selected()
-
-        if index != -1:
-            object_id = self._status_list.GetItemData(index)
-            selected_download_item: DownloadItem = self._download_list.get_item(
-                object_id
-            )
-
-            if selected_download_item.stage == "Active":
-                self._create_popup(
-                    _("Item is active, can not set the multimedia clip"),
-                    self.WARNING_LABEL,
-                    wx.OK | wx.ICON_EXCLAMATION,
-                )
-                return
-
-            dlg = ClipDialog(self, selected_download_item, self._dark_mode)
-            check_options = dlg.CHECK_OPTIONS
-
-            result = dlg.ShowModal() == wx.ID_OK
-
-            clip_start: wx.TimeSpan = dlg.clip_start.GetValue(as_wxTimeSpan=True)
-            clip_end: wx.TimeSpan = dlg.clip_end.GetValue(as_wxTimeSpan=True)
-
-            dlg.Destroy()
-
-            if result:
-                selected_download_item.options.extend(
-                    (
-                        f"{check_options[0]}",
-                        "ffmpeg",
-                        f"{check_options[1]}",
-                        f"-ss {clip_start.GetSeconds()} -to {clip_end.GetSeconds()}",
-                    )
-                )
-
-    # noinspection PyUnusedLocal
-    def _on_timer(self, event):
-        total_percentage = 0.0
-        queued = paused = active = completed = error = 0
-
-        for item in self._download_list.get_items():
-            if item.stage == "Active":
-                active += 1
-                total_percentage += float(item.progress_stats["percent"].split("%")[0])
-            elif item.stage == "Completed":
-                completed += 1
-            elif item.stage == "Error":
-                error += 1
-            elif item.stage == "Paused":
-                paused += 1
-            elif item.stage == "Queued":
-                queued += 1
-        # REFACTOR Store percentage as float in the DownloadItem?
-        # REFACTOR DownloadList keep track for each item stage?
-
-        items_count = active + completed + error + queued
-        total_percentage += completed * 100.0 + error * 100.0
-
-        if items_count:
-            total_percentage /= items_count
-
-        msg = self.URL_REPORT_MSG.format(
-            total_percentage, queued, paused, active, completed, error
+        dv = queue.view
+        dv.Bind(wx.dataview.EVT_DATAVIEW_SELECTION_CHANGED, self._on_selection)
+        dv.Bind(
+            wx.dataview.EVT_DATAVIEW_ITEM_ACTIVATED, lambda _event: self._open_file()
+        )
+        dv.Bind(
+            wx.dataview.EVT_DATAVIEW_ITEM_CONTEXT_MENU,
+            lambda _event: self._show_item_menu(),
         )
 
-        if self.update_thread is None:
-            # Dont overwrite the update messages
-            self._status_bar_write(msg)
+        self.Bind(wx.EVT_CHAR_HOOK, self._on_key)
+        self.Bind(wx.EVT_CLOSE, self._on_close)
+        self.Bind(wx.EVT_TIMER, self._on_message_timer, self._message_timer)
 
-    # noinspection PyUnusedLocal
-    def _update_pause_button(self, event):
-        selected_rows = self._status_list.get_all_selected()
+    def load_options(self) -> None:
+        """Show the options that can be changed from this window."""
+        options = self.opt_manager.options
+        self.add_panel.path.LoadMultiple(options["save_path_dirs"])
+        self.add_panel.path.SetValue(options["save_path"])
+        self.add_panel.set_preset(options["preset"])
 
-        label = _("Pause")
-        bitmap = self._bitmaps["pause"]
+    # Add panel
 
-        for row in selected_rows:
-            object_id = self._status_list.GetItemData(row)
-            download_item = self._download_list.get_item(object_id)
+    def _on_preset(self, _event: wx.CommandEvent) -> None:
+        self.opt_manager.options["preset"] = self.add_panel.get_preset()
 
-            if download_item.stage == "Paused":
-                # If we find one or more items in Paused
-                # state set the button functionality to resume
-                label = _("Resume")
-                bitmap = self._bitmaps["resume"]
-                break
+    def _on_path(self, _event: wx.CommandEvent) -> None:
+        self.opt_manager.options["save_path"] = self.add_panel.path.GetValue()
 
-        self._buttons["pause"].SetLabel(label)
-        self._buttons["pause"].SetToolTip(wx.ToolTip(label))
-        self._buttons["pause"].SetBitmap(bitmap, wx.TOP)
+    def _choose_path(self) -> None:
+        with wx.DirDialog(
+            self, _("Choose Directory"), self.opt_manager.options["save_path"]
+        ) as dialog:
+            if dialog.ShowModal() == wx.ID_OK:
+                self.add_panel.path.SetValue(dialog.GetPath())
+                self.opt_manager.options["save_path"] = dialog.GetPath()
 
-    def _get_listbox_headers(self):
-        lb_popup_ctr: ListBoxComboPopup = self._popup_ctrl
-        return lb_popup_ctr.GetControl()
+    def _open_path(self) -> None:
+        if self._create_save_path():
+            open_file(self.opt_manager.options["save_path"])
 
-    def _update_videoformat_combobox(self):
-        lb_headers = self._get_listbox_headers()
-        lb_headers.Clear()
+    def _create_save_path(self) -> bool:
+        path = self.opt_manager.options["save_path"]
 
-        lb_headers.add_items(list(DEFAULT_FORMATS.values()), False)
-
-        vformats: list[str] = [
-            FORMATS[get_key(vformat, FORMATS)]
-            for vformat in self.opt_manager.options.get("selected_video_formats", [])
-        ]
-
-        aformats: list[str] = [
-            FORMATS[get_key(aformat, FORMATS)]
-            for aformat in self.opt_manager.options.get("selected_audio_formats", [])
-        ]
-
-        if vformats:
-            lb_headers.add_header(_("Video"))
-            lb_headers.add_items(vformats)
-
-        if aformats:
-            lb_headers.add_header(_("Audio"))
-            lb_headers.add_items(aformats)
-
-        current_index = lb_headers.FindString(
-            FORMATS[self.opt_manager.options.get("selected_format", "")]
-        )
-
-        if current_index == wx.NOT_FOUND:
-            lb_headers.SetSelection(0)
-        else:
-            lb_headers.SetSelection(current_index)
-
-        self._popup_ctrl.value = lb_headers.GetSelection()
-
-        self._update_videoformat(None)
-
-    # noinspection PyUnusedLocal
-    def _update_videoformat(self, event):
-        lb_headers = self._get_listbox_headers()
-        selection = lb_headers.GetStringSelection()
-        selected_format = get_key(selection, FORMATS, "0")
-        self.opt_manager.options["selected_format"] = selected_format
-
-        if selected_format in VIDEO_FORMATS:
-            self.opt_manager.options["video_format"] = selected_format
-            self.opt_manager.options[
-                "audio_format"
-            ] = ""  # NOTE Set to default value, check parsers.py
-        elif selected_format in AUDIO_FORMATS:
-            self.opt_manager.options["video_format"] = "0"
-            self.opt_manager.options["audio_format"] = selected_format
-        else:
-            self.opt_manager.options["video_format"] = "0"
-            self.opt_manager.options["audio_format"] = ""
-
-        self._videoformat_combobox.SetText(FORMATS[selected_format])
-
-    # noinspection PyUnusedLocal
-    def _update_savepath(self, event):
         try:
-            path: Path = Path(self._path_combobox.GetValue()).resolve()
-            if not path.exists():
-                os.makedirs(str(path))
-        except OSError:
-            # Avoid [WinError 433] Driver removed ?!
-            path: Path = Path().home() / Path("Videos")
-            self._path_combobox.SetValue(str(path))
-
-        self.opt_manager.options["save_path"] = str(path)
-
-    # noinspection PyUnusedLocal
-    def _on_delete(self, event):
-        index = self._status_list.get_next_selected()
-
-        if index == -1:
-            dlg = ButtonsChoiceDialog(
-                self,
-                [_("Remove all"), _("Remove completed")],
-                _("No items selected. Please pick an action"),
-                _("Delete"),
-                self._dark_mode,
+            os.makedirs(path, exist_ok=True)
+        except OSError as error:
+            # E.g. a removable drive
+            self._show_error(
+                _("Unable to use the directory '{0}': {1}").format(
+                    path, error.strerror or error
+                )
             )
+            return False
 
-            ret_code = dlg.ShowModal()
-            dlg.Destroy()
+        return True
 
-            # REFACTOR Maybe add this functionality directly to DownloadList?
-            if ret_code == 1:
-                for ditem in self._download_list.get_items():
-                    if ditem.stage != "Active":
-                        self._status_list.remove_row(
-                            self._download_list.index(ditem.object_id)
-                        )
-                        self._download_list.remove(ditem.object_id)
+    def _show_download_menu(self) -> None:
+        menu = wx.Menu()
+        self._append(menu, _("Only add to the queue"), lambda: self._download(False))
+        self._popup(menu, self.add_panel.download_menu_button)
 
-            if ret_code == 2:
-                for ditem in self._download_list.get_items():
-                    if ditem.stage == "Completed":
-                        self._status_list.remove_row(
-                            self._download_list.index(ditem.object_id)
-                        )
-                        self._download_list.remove(ditem.object_id)
-        else:
-            result = True
+    def _download(self, start: bool = True) -> None:
+        """Add the links to the queue."""
+        if start and not self.controller.can_download:
+            return
 
-            if self.opt_manager.options.get("confirm_deletion", True):
-                dlg = MessageDialog(
-                    self,
-                    _("Are you sure you want to remove selected items?"),
-                    _("Delete"),
-                    self._dark_mode,
-                )
-
-                result = dlg.ShowModal() == wx.ID_YES
-                dlg.Destroy()
-
-            if result:
-                while index >= 0:
-                    object_id = self._status_list.GetItemData(index)
-                    selected_download_item = self._download_list.get_item(object_id)
-
-                    if selected_download_item.stage == "Active":
-                        self._create_popup(
-                            _("Item is active, cannot remove"),
-                            self.WARNING_LABEL,
-                            wx.OK | wx.ICON_EXCLAMATION,
-                        )
-                    else:
-                        self._status_list.remove_row(index)
-                        self._download_list.remove(object_id)
-                        index -= 1
-
-                    index = self._status_list.get_next_selected(index)
-
-        self._update_pause_button(None)
-
-    # noinspection PyUnusedLocal
-    def _on_play(self, event):
-        selected_rows = self._status_list.get_all_selected()
-
-        if selected_rows:
-            for selected_row in selected_rows:
-                object_id = self._status_list.GetItemData(selected_row)
-                selected_download_item = self._download_list.get_item(object_id)
-
-                if selected_download_item.stage == "Completed":
-                    if selected_download_item.filenames:
-                        filename = selected_download_item.get_files()[-1]
-                        open_file(filename)
-                else:
-                    self._create_popup(
-                        _("Item is not completed"),
-                        self.INFO_LABEL,
-                        wx.OK | wx.ICON_INFORMATION,
-                    )
-
-    # noinspection PyUnusedLocal,PyProtectedMember
-    def _on_arrow_up(self, event):
-        index = self._status_list.get_next_selected()
-
-        if index != -1:
-            while index >= 0:
-                object_id: int | None = self._status_list.GetItemData(index)
-                download_item = self._download_list.get_item(object_id)
-
-                assert object_id is not None
-                assert download_item is not None
-
-                new_index = index - 1
-                new_index = max(new_index, 0)
-
-                if not self._status_list.IsSelected(new_index):
-                    self._download_list.move_up(object_id)
-                    self._status_list.move_item_up(index)
-                    self._status_list._update_from_item(new_index, download_item)
-
-                index = self._status_list.get_next_selected(index)
-
-    # noinspection PyUnusedLocal,PyProtectedMember
-    def _on_arrow_down(self, event):
-        index = self._status_list.get_next_selected(reverse=True)
-
-        if index != -1:
-            while index >= 0:
-                object_id: int | None = self._status_list.GetItemData(index)
-                download_item = self._download_list.get_item(object_id)
-
-                assert object_id is not None
-                assert download_item is not None
-
-                new_index = index + 1
-                if new_index >= self._status_list.GetItemCount():
-                    new_index = self._status_list.GetItemCount() - 1
-
-                if not self._status_list.IsSelected(new_index):
-                    self._download_list.move_down(object_id)
-                    self._status_list.move_item_down(index)
-                    self._status_list._update_from_item(new_index, download_item)
-
-                index = self._status_list.get_next_selected(index, True)
-
-    # noinspection PyUnusedLocal,PyProtectedMember
-    def _on_reload(self, event):
-        selected_rows = self._status_list.get_all_selected()
-
-        if not selected_rows:
-            for index, download_item in enumerate(self._download_list.get_items()):
-                if download_item.stage in ("Paused", "Completed", "Error"):
-                    # Store the old savepath because reset is going to remove it
-                    savepath = download_item.path
-                    download_item.reset()
-                    download_item.path = savepath
-                    self._status_list._update_from_item(index, download_item)
-        else:
-            for selected_row in selected_rows:
-                object_id: int | None = self._status_list.GetItemData(selected_row)
-                download_item = self._download_list.get_item(object_id)
-
-                assert download_item is not None
-
-                if download_item.stage in ("Paused", "Completed", "Error"):
-                    # Store the old savepath because reset is going to remove it
-                    savepath = download_item.path
-                    download_item.reset()
-                    download_item.path = savepath
-                    self._status_list._update_from_item(selected_row, download_item)
-
-            self._update_pause_button(None)
-
-    # noinspection PyUnusedLocal,PyProtectedMember
-    def _on_pause(self, event):
-        selected_rows = self._status_list.get_all_selected()
-
-        if selected_rows:
-            # REFACTOR Use widgets.DoubleStageButton for this and check stage
-            if self._buttons["pause"].GetLabel() == _("Pause"):
-                new_state = "Paused"
-            else:
-                new_state = "Queued"
-
-            for selected_row in selected_rows:
-                object_id: int | None = self._status_list.GetItemData(selected_row)
-                download_item = self._download_list.get_item(object_id)
-
-                assert object_id is not None
-                assert download_item is not None
-
-                if download_item.stage in ["Queued", "Paused"]:
-                    self._download_list.change_stage(object_id, new_state)
-
-                self._status_list._update_from_item(selected_row, download_item)
-
-            self._update_pause_button(None)
-
-    # noinspection PyUnusedLocal
-    def _on_start(self, event):
-        if self.download_manager is None:
-            if self.update_thread is not None and self.update_thread.is_alive():
-                self._create_popup(
-                    _("Update in progress. Please wait for the update to complete"),
-                    self.WARNING_LABEL,
-                    wx.OK | wx.ICON_EXCLAMATION,
-                )
-            else:
-                self._start_download()
-        else:
-            self.download_manager.stop_downloads()
-
-    # noinspection PyUnusedLocal
-    def _on_savepath(self, event):
-        dlg = wx.DirDialog(
-            self, self.CHOOSE_DIRECTORY, self._path_combobox.GetStringSelection()
-        )
-
-        if dlg.ShowModal() == wx.ID_OK:
-            path = dlg.GetPath()
-
-            self._path_combobox.Append(path)
-            self._path_combobox.SetValue(path)
-            self._update_savepath(None)
-
-        dlg.Destroy()
-
-    # noinspection PyUnusedLocal
-    def _on_add(self, event):
-        urls = self._get_urls()
+        urls = self.add_panel.get_urls()
 
         if not urls:
-            self._create_popup(
-                self.PROVIDE_URL_MSG, self.WARNING_LABEL, wx.OK | wx.ICON_EXCLAMATION
+            self._set_message(_("You need to provide at least one URL"))
+            self.add_panel.urls.SetFocus()
+            return
+
+        if not self._create_save_path():
+            return
+
+        install_ffmpeg = start and self._confirm_ffmpeg()
+        added = self.controller.add(urls)
+        self.add_panel.urls.Clear()
+
+        if start:
+            self.controller.start(install_ffmpeg)
+
+        self._update_actions()
+
+        if added < len(urls):
+            self._set_message(
+                _("Links that were already in the queue: {0}").format(len(urls) - added)
+            )
+
+    def _confirm_ffmpeg(self) -> bool:
+        """Ask the user, once, before downloading a missing FFmpeg."""
+        size = get_install_size()
+        requirements = self.controller.requirements
+
+        if (
+            self._ffmpeg_asked
+            or self.controller.is_running
+            or self.opt_manager.options["disable_update"]
+            or size is None
+            or requirements is None
+            or requirements.ffmpeg is not None
+            or not needs_ffmpeg(self.opt_manager.options)
+        ):
+            return False
+
+        self._ffmpeg_asked = True
+        return self._confirm(
+            _(
+                "FFmpeg was not found. It is needed for MP3 and high quality video.\n"
+                "Download it now? About {0} MB to download and {1} MB on disk."
+            ).format(*size),
+            "FFmpeg",
+        )
+
+    # Queue
+
+    def _get_selected_ids(self) -> list[int]:
+        return [item.object_id for item in self.queue_panel.get_selection()]
+
+    def _run_on_selection(self, action: Callable[[list[int]], None]) -> None:
+        self._message = ""
+        action(self._get_selected_ids())
+        self._update_actions()
+
+    def _toggle_pause(self) -> None:
+        self._run_on_selection(
+            self.controller.resume if self._can_resume() else self.controller.pause
+        )
+
+    def _toggle_queue(self) -> None:
+        if self.controller.is_running:
+            self.controller.stop()
+        else:
+            self._message = ""
+            self.controller.start(self._confirm_ffmpeg())
+
+        self._update_actions()
+
+    def _can_resume(self) -> bool:
+        return any(
+            item.state is DownloadState.PAUSED
+            for item in self.queue_panel.get_selection()
+        )
+
+    def _remove(self) -> None:
+        object_ids = [
+            item.object_id
+            for item in self.queue_panel.get_selection()
+            if not item.state.is_active
+        ]
+
+        if object_ids and (
+            not self.opt_manager.options["confirm_deletion"]
+            or self._confirm(
+                _("Are you sure you want to remove selected items?"), _("Remove")
+            )
+        ):
+            self.controller.remove(object_ids)
+
+    def _open_file(self) -> None:
+        for item in self.queue_panel.get_selection():
+            if item.state is DownloadState.COMPLETED and item.files:
+                if not open_file(str(item.files[-1])):
+                    self._show_error(
+                        _("The file does not exist: {0}").format(item.files[-1])
+                    )
+
+    def _copy_command(self, item: DownloadItem) -> None:
+        self._copy(
+            build_command(
+                item.options, item.url, self.opt_manager.options["cli_backend"]
+            )
+        )
+
+    @staticmethod
+    def _copy(text: str) -> None:
+        if wx.TheClipboard.Open():
+            wx.TheClipboard.SetData(wx.TextDataObject(text))
+            wx.TheClipboard.Close()
+
+    def _clip(self, item: DownloadItem) -> None:
+        """Download only a part of the video."""
+        # The dialog removes the previous clip
+        options = list(item.options)
+
+        with ClipDialog(self, item, self._dark_mode) as dialog:
+            if dialog.ShowModal() != wx.ID_OK:
+                item.options = options
+                return
+
+            start, end = (
+                control.GetValue(as_wxTimeSpan=True).GetSeconds()
+                for control in (dialog.clip_start, dialog.clip_end)
+            )
+            item.options.extend(
+                (
+                    dialog.CHECK_OPTIONS[0],
+                    "ffmpeg",
+                    dialog.CHECK_OPTIONS[1],
+                    f"-ss {start} -to {end}",
+                )
+            )
+
+    def _on_selection(self, event: wx.Event) -> None:
+        event.Skip()
+        self.queue_panel.update_detail()
+        self._update_actions()
+
+    def _on_queue_list(self) -> None:
+        self.queue_panel.sync()
+        self._message = ""
+        self._update_actions()
+
+    def _on_queue_items(self, object_ids: set[int]) -> None:
+        self.queue_panel.update(object_ids)
+        self._update_actions()
+
+    def _update_actions(self) -> None:
+        """Enable only the actions that make sense now."""
+        items = self.controller.downloads.get_items()
+        states = [item.state for item in self.queue_panel.get_selection()]
+        waiting = (DownloadState.QUEUED, DownloadState.PAUSED)
+        actions = self.action_bar
+
+        actions.set_can_resume(DownloadState.PAUSED in states)
+        actions.pause.Enable(any(state in waiting for state in states))
+        actions.cancel.Enable(any(not state.is_finished for state in states))
+        actions.remove.Enable(any(not state.is_active for state in states))
+        actions.open_file.Enable(DownloadState.COMPLETED in states)
+        actions.more.Enable(bool(states))
+        actions.clear.Enable(
+            any(item.state is DownloadState.COMPLETED for item in items)
+        )
+
+        is_running = self.controller.is_running
+        can_download = self.controller.can_download
+        self.add_panel.download_button.Enable(can_download)
+        self.footer.set_running(is_running)
+        self.footer.run.Enable(
+            is_running
+            or can_download
+            and any(item.state is DownloadState.QUEUED for item in items)
+        )
+        self.footer.set_text(self._message or get_summary(items))
+
+    def _set_message(self, message: str) -> None:
+        """Show the message for some seconds."""
+        self._message = message
+        self._message_timer.StartOnce(self.MESSAGE_TIMEOUT)
+        self._update_actions()
+
+    def _on_message_timer(self, _event: wx.TimerEvent) -> None:
+        self._message = ""
+        self._update_actions()
+
+    # Menus
+
+    @staticmethod
+    def _append(
+        menu: wx.Menu, label: str, handler: Callable[[], Any], enabled: bool = True
+    ) -> None:
+        item = menu.Append(wx.ID_ANY, label)
+        item.Enable(enabled)
+        menu.Bind(wx.EVT_MENU, lambda _event: handler(), item)
+
+    def _popup(self, menu: wx.Menu, button: wx.Window | None = None) -> None:
+        """Show the menu below the button or at the position of the mouse."""
+        if button is None:
+            self.PopupMenu(menu)
+        else:
+            button.PopupMenu(menu, wx.Point(0, button.GetSize().height))
+
+        menu.Destroy()
+
+    def _show_item_menu(self, button: wx.Window | None = None) -> None:
+        selection = self.queue_panel.get_selection()
+
+        if not selection:
+            return
+
+        first, is_single = selection[0], len(selection) == 1
+        controller = self.controller
+        menu = wx.Menu()
+        self._append(
+            menu,
+            _("Try again"),
+            lambda: self._run_on_selection(controller.retry),
+            any(item.state.is_finished for item in selection),
+        )
+        self._append(
+            menu,
+            _("Cancel"),
+            lambda: self._run_on_selection(controller.cancel),
+            any(not item.state.is_finished for item in selection),
+        )
+        self._append(
+            menu, _("Open destination"), lambda: open_file(first.folder), is_single
+        )
+        menu.AppendSeparator()
+        self._append(
+            menu, _("Move up"), lambda: controller.move(self._get_selected_ids(), True)
+        )
+        self._append(
+            menu,
+            _("Move down"),
+            lambda: controller.move(self._get_selected_ids(), False),
+        )
+        menu.AppendSeparator()
+        self._append(
+            menu,
+            _("Copy URL"),
+            lambda: self._copy("\n".join(item.url for item in selection)),
+        )
+        self._append(
+            menu, _("Copy command"), lambda: self._copy_command(first), is_single
+        )
+        self._append(
+            menu,
+            _("Clip Multimedia"),
+            lambda: self._clip(first),
+            is_single and not first.state.is_active,
+        )
+        self._popup(menu, button)
+
+    def _show_settings_menu(self) -> None:
+        can_update = not (self.controller.is_running or self.controller.is_updating)
+        menu = wx.Menu()
+        self._append(menu, _("Preferences") + "...", self.show_preferences)
+        menu.AppendSeparator()
+        self._append(
+            menu,
+            _("Update {0}").format(self.opt_manager.options["cli_backend"]),
+            self.update_backend,
+            can_update,
+        )
+        self._append(
+            menu, _("Install or update FFmpeg"), self.install_ffmpeg, can_update
+        )
+        menu.AppendSeparator()
+        self._append(menu, _("View Log"), self.show_log)
+        self._append(menu, _("About"), self._show_about)
+        self._popup(menu, self.footer.settings)
+
+    # Third party binaries
+
+    def update_backend(self) -> None:
+        if self.opt_manager.options["disable_update"]:
+            self._show_error(
+                _(
+                    "Updates are disabled for your system. "
+                    "Please use the system's package manager to update the CLI Backend."
+                )
             )
         else:
-            self._url_list.Clear()
-            options = self._options_parser.parse(self.opt_manager.options)
+            self._start_update(self.controller.update_backend)
 
-            for url in urls:
-                download_item = DownloadItem(url, options)
-                download_item.path = self.opt_manager.options.get("save_path", ".")
+    def install_ffmpeg(self) -> None:
+        """Download FFmpeg, this is the only way to replace a working one."""
+        requirements = self.controller.requirements
+        ffmpeg = requirements.ffmpeg if requirements else None
 
-                if not self._download_list.has_item(download_item.object_id):
-                    self._status_list.bind_item(download_item)
-                    self._download_list.insert(download_item)
-
-    def _on_settings(self, event):
-        event_object_pos = event.EventObject.GetPosition()
-        event_object_height = event.EventObject.GetSize()[1]
-        event_object_pos = (
-            event_object_pos[0],
-            event_object_pos[1] + event_object_height,
-        )
-        self.PopupMenu(self._settings_menu, event_object_pos)
-
-    # noinspection PyUnusedLocal
-    def _on_viewlog(self, event):
-        if self.log_manager is None:
-            self._create_popup(
-                _("Logging is disabled"),
-                self.WARNING_LABEL,
-                wx.OK | wx.ICON_EXCLAMATION,
+        if (
+            ffmpeg is None
+            or ffmpeg.source == FFmpegLocation.MANAGED
+            or self._confirm(
+                _(
+                    "yt-dlg uses the FFmpeg found in {0}. "
+                    "It has priority over the downloaded one. Download anyway?"
+                ).format(ffmpeg.ffmpeg),
+                "FFmpeg",
             )
+        ):
+            self._start_update(self.controller.install_ffmpeg)
+
+    def _start_update(self, start: Callable[[], bool]) -> None:
+        if start():
+            self._dismiss_notice()
+            self._update_actions()
+        else:
+            self._set_message(
+                _("Download in progress. Please wait for all downloads to complete")
+            )
+
+    def _locate_ffmpeg(self) -> None:
+        with wx.FileDialog(
+            self,
+            _("Locate FFmpeg"),
+            wildcard=f"{FFMPEG_BIN}|{FFMPEG_BIN}*",
+            style=wx.FD_OPEN | wx.FD_FILE_MUST_EXIST,
+        ) as dialog:
+            if dialog.ShowModal() == wx.ID_OK:
+                self.opt_manager.options["ffmpeg_path"] = dialog.GetPath()
+                self._notice = ""
+                self.controller.check_requirements()
+
+    def _on_backend_event(self, event: Event) -> None:
+        if not isinstance(event, RequirementsChecked):
+            # The next message is visible until something else happens
+            self._message_timer.Stop()
+
+        if isinstance(event, RequirementsChecked):
+            self._show_requirements(event)
+        elif isinstance(event, QueueStopping):
+            self._message = _("Stopping downloads")
+        elif isinstance(event, QueueFinished):
+            self._on_queue_finished(event)
+        elif isinstance(event, (UpdateStarted, UpdateProgress, UpdateSucceeded)):
+            is_ffmpeg = event.component is Component.FFMPEG
+            name = "FFmpeg" if is_ffmpeg else self.opt_manager.options["cli_backend"]
+
+            if isinstance(event, UpdateProgress):
+                self._message = _("Downloading {0}: {1}%").format(name, event.percent)
+            elif isinstance(event, UpdateStarted):
+                self._message = _("Downloading {0}...").format(name)
+            else:
+                self._message = _("{0} was installed").format(name)
+        elif isinstance(event, UpdateFailed):
+            self._message = ""
+            is_ffmpeg = event.component is Component.FFMPEG
+            name = "FFmpeg" if is_ffmpeg else self.opt_manager.options["cli_backend"]
+            self._show_error(
+                _("Failed to install {0}: {1}").format(name, event.message),
+                (
+                    _("Try again"),
+                    self.install_ffmpeg if is_ffmpeg else self.update_backend,
+                ),
+            )
+
+        self._update_actions()
+
+    def _on_queue_finished(self, event: QueueFinished) -> None:
+        if event.stopped:
+            self._message = _("Downloads stopped")
+            return
+
+        time = get_time(event.elapsed)
+        elapsed = f"{time['hours'] + time['days'] * 24}:{time['minutes']:02}"
+        self._message = _("Successful downloads: {0} ({1})").format(
+            event.successful, f"{elapsed}:{time['seconds']:02}"
+        )
+
+        if self.opt_manager.options["shutdown"]:
+            # Don't open a modal dialog from the handler of an event
+            wx.CallLater(1, self._shutdown)
+        elif self.opt_manager.options["show_completion_popup"]:
+            notification = wx.adv.NotificationMessage(
+                __appname__, f"{_('Downloads completed')}\n{self._message}", self
+            )
+            notification.Show()
+
+    def _shutdown(self) -> None:
+        with ShutdownDialog(
+            self, 60, _("Shutting down in {0} second(s)"), _("Shutdown")
+        ) as dialog:
+            if dialog.ShowModal() != wx.ID_OK:
+                return
+
+        self._save_options()
+
+        if shutdown_sys(self.opt_manager.options["sudo_password"]):
+            self._set_message(_("Shutting down system"))
+        else:
+            self._show_error(
+                _(
+                    "Error while shutting down. "
+                    "Make sure you typed the correct password"
+                )
+            )
+
+    # Notices
+
+    def _show_requirements(self, requirements: RequirementsChecked) -> None:
+        backend = self.opt_manager.options["cli_backend"]
+
+        if not requirements.has_backend:
+            if self.opt_manager.options["disable_update"]:
+                self._show_notice(
+                    "backend",
+                    _("Failed to locate CLI Backend and updates are disabled"),
+                    wx.ICON_ERROR,
+                )
+            else:
+                self._show_notice(
+                    "backend",
+                    _("{0} is needed to download videos").format(backend),
+                    wx.ICON_WARNING,
+                    (_("Install now"), self.update_backend),
+                )
+        elif requirements.ffmpeg is None:
+            buttons = [(_("Locate") + "...", self._locate_ffmpeg)]
+
+            if get_install_size() is not None:
+                buttons.append((_("Install"), self.install_ffmpeg))
+
+            buttons.append((_("Learn more"), self._open_ffmpeg_help))
+            self._show_notice(
+                "ffmpeg",
+                _("No FFmpeg: MP3 and HD may fail"),
+                wx.ICON_WARNING,
+                *buttons,
+                (_("Ignore"), self._dismiss_notice),
+            )
+        elif self._notice in ("backend", "ffmpeg"):
+            self._dismiss_notice()
+
+    @staticmethod
+    def _open_ffmpeg_help() -> None:
+        wx.LaunchDefaultBrowser(FFMPEG_HELP_URL)
+
+    def _show_error(
+        self, message: str, *buttons: tuple[str, Callable[[], None]]
+    ) -> None:
+        self._show_notice(
+            "error",
+            message,
+            wx.ICON_ERROR,
+            *buttons,
+            (_("Close"), self._dismiss_notice),
+        )
+
+    def _show_notice(
+        self,
+        name: str,
+        message: str,
+        icon: int,
+        *buttons: tuple[str, Callable[[], None]],
+    ) -> None:
+        self._dismiss_notice()
+        self._notice = name
+
+        for label, handler in buttons:
+            button_id = wx.NewIdRef()
+            self.info_bar.AddButton(button_id, label)
+            self._notice_handlers[button_id] = handler
+
+        self.info_bar.ShowMessage(message, icon)
+
+    def _dismiss_notice(self) -> None:
+        for button_id in self._notice_handlers:
+            self.info_bar.RemoveButton(button_id)
+
+        self._notice_handlers = {}
+        self._notice = ""
+
+        if self.info_bar.IsShown():
+            self.info_bar.Dismiss()
+
+    def _on_notice_button(self, event: wx.CommandEvent) -> None:
+        handler = self._notice_handlers.get(event.GetId())
+
+        if handler is None:
+            event.Skip()
+        else:
+            # The handler can delete the button that sent the event
+            wx.CallLater(1, handler)
+
+    # Other windows
+
+    def _confirm(self, message: str, title: str) -> bool:
+        with MessageDialog(self, message, title, self._dark_mode) as dialog:
+            return dialog.ShowModal() == wx.ID_YES
+
+    def show_preferences(self) -> None:
+        controller = self.controller
+
+        with PreferencesDialog(
+            self,
+            self.opt_manager,
+            self.log_manager,
+            controller.requirements,
+            can_update=not (controller.is_running or controller.is_updating),
+        ) as dialog:
+            accepted = dialog.ShowModal() == wx.ID_OK
+            self.opt_manager.options["opts_win_size"] = dialog.GetSize().Get()
+            action = dialog.action
+
+        if accepted:
+            self.load_options()
+            self._notice = ""
+            controller.check_requirements()
+
+        if action == PreferencesDialog.UPDATE_BACKEND:
+            self.update_backend()
+        elif action == PreferencesDialog.INSTALL_FFMPEG:
+            self.install_ffmpeg()
+
+    def show_log(self) -> None:
+        if self.log_manager is None:
+            self._show_error(_("Logging is disabled"))
         else:
             log_window = LogGUI(self)
             log_window.load(self.log_manager.log_file)
             log_window.Show()
 
-    # noinspection PyUnusedLocal
-    def _on_about(self, event):
+    def _show_about(self) -> None:
         info = wx.adv.AboutDialogInfo()
 
         if self.app_icon is not None:
@@ -1089,469 +776,58 @@ class MainFrame(wx.Frame):
         info.SetWebSite(__projecturl__)
         info.SetLicense(__licensefull__)
         info.AddDeveloper(
-            __author__
-            + "\n"
-            + __maintainer__
-            + "\n"
-            + "see AUTHORS file for the complete list."
+            f"{__author__}\n{__maintainer__}\nsee AUTHORS file for the complete list."
         )
 
         wx.adv.AboutBox(info)
 
-    @staticmethod
-    def _set_publisher(handler: Callable, topic: str):
-        """Sets a handler for the given topic.
-
-        Args:
-            handler (function): Can be any function with one parameter
-                the message that the caller sends.
-
-            topic (string): Can be any string that identifies the caller.
-                You can bind multiple handlers on the same topic or
-                multiple topics on the same handler.
-
-        """
-        Publisher.subscribe(handler, topic)
-
-    def _create_statictext(self, label):
-        return wx.StaticText(self._panel, label=label)
-
-    def _create_bitmap_button(self, icon, size=(-1, -1), handler=None):
-        button = wx.BitmapButton(
-            self._panel, bitmap=icon, size=size, style=wx.NO_BORDER
+    def _on_key(self, event: wx.KeyEvent) -> None:
+        # ControlDown() is the Command key on macOS
+        key = event.GetKeyCode()
+        is_queue = self.queue_panel.view.HasFocus() or (
+            self.FindFocus() is not None
+            and self.FindFocus().GetParent() is self.queue_panel.view
         )
 
-        if handler is not None:
-            button.Bind(wx.EVT_BUTTON, handler)
-
-        return button
-
-    def _create_static_bitmap(self, icon, event_handler=None):
-        static_bitmap = wx.StaticBitmap(self._panel, bitmap=icon)
-
-        if event_handler is not None:
-            static_bitmap.Bind(wx.EVT_LEFT_DCLICK, event_handler)
-
-        return static_bitmap
-
-    def _create_textctrl(self, style=None, event_handler=None):
-        if style is None:
-            textctrl = wx.TextCtrl(self._panel)
-        else:
-            textctrl = wx.TextCtrl(self._panel, style=style)
-
-        if event_handler is not None:
-            textctrl.Bind(wx.EVT_TEXT_PASTE, event_handler)
-            textctrl.Bind(wx.EVT_MIDDLE_DOWN, event_handler)
-
-        if os.name == "nt":
-            # Enable CTRL+A on Windows
-            def win_ctrla_eventhandler(event):
-                if event.GetKeyCode() == wx.WXK_CONTROL_A:
-                    event.GetEventObject().SelectAll()
-
+        if event.ControlDown() and key in (wx.WXK_RETURN, wx.WXK_NUMPAD_ENTER):
+            self._download()
+        elif event.ControlDown() and key == ord(","):
+            self.show_preferences()
+        elif is_queue and key in (wx.WXK_DELETE, wx.WXK_NUMPAD_DELETE):
+            self._remove()
+        elif IS_WINDOWS and event.ControlDown() and key == ord("A"):
+            # The multiline controls don't support it on Windows
+            focus = self.FindFocus()
+            if isinstance(focus, wx.TextCtrl):
+                focus.SelectAll()
+            else:
                 event.Skip()
-
-            textctrl.Bind(wx.EVT_CHAR, win_ctrla_eventhandler)
-
-        return textctrl
-
-    @staticmethod
-    def _create_popup(text, title, style):
-        wx.MessageBox(text, title, style)
-
-    def _set_layout(self):
-        """Sets the layout of the main window."""
-        main_sizer = wx.BoxSizer()
-        panel_sizer = wx.BoxSizer(wx.VERTICAL)
-
-        top_sizer = wx.BoxSizer(wx.HORIZONTAL)
-        top_sizer.Add(self._url_text, 0, wx.ALIGN_BOTTOM | wx.BOTTOM, 5)
-        top_sizer.AddStretchSpacer(1)
-        top_sizer.Add(self._buttons["settings"])
-        panel_sizer.Add(top_sizer, 0, wx.EXPAND | wx.BOTTOM, 5)
-
-        panel_sizer.Add(self._url_list, 1, wx.EXPAND)
-
-        mid_sizer = wx.BoxSizer(wx.HORIZONTAL)
-        mid_sizer.Add(self._folder_icon)
-        mid_sizer.AddSpacer(3)
-        mid_sizer.Add(self._path_combobox, 2, wx.ALIGN_CENTER_VERTICAL)
-        mid_sizer.AddSpacer(5)
-        mid_sizer.Add(self._buttons["savepath"], flag=wx.ALIGN_CENTER_VERTICAL)
-        mid_sizer.AddStretchSpacer(1)
-        mid_sizer.Add(self._videoformat_combobox, 0, wx.ALIGN_CENTER_VERTICAL)
-        mid_sizer.AddSpacer(5)
-        mid_sizer.Add(self._buttons["add"], flag=wx.ALIGN_CENTER_VERTICAL)
-        panel_sizer.Add(mid_sizer, 0, wx.EXPAND | wx.TOP | wx.BOTTOM, 10)
-
-        panel_sizer.Add(self._download_text, 0, wx.BOTTOM, 5)
-        panel_sizer.Add(self._status_list, 2, wx.EXPAND)
-
-        bottom_sizer = wx.BoxSizer(wx.HORIZONTAL)
-        bottom_sizer.Add(self._buttons["delete"])
-        bottom_sizer.AddSpacer(5)
-        bottom_sizer.Add(self._buttons["play"])
-        bottom_sizer.AddSpacer(5)
-        bottom_sizer.Add(self._buttons["up"])
-        bottom_sizer.AddSpacer(5)
-        bottom_sizer.Add(self._buttons["down"])
-        bottom_sizer.AddSpacer(5)
-        bottom_sizer.Add(self._buttons["reload"])
-        bottom_sizer.AddSpacer(5)
-        bottom_sizer.Add(self._buttons["pause"])
-        bottom_sizer.AddStretchSpacer(1)
-        bottom_sizer.Add(self._buttons["start"])
-        panel_sizer.Add(bottom_sizer, 0, wx.EXPAND | wx.TOP, 5)
-
-        main_sizer.Add(panel_sizer, 1, wx.ALL | wx.EXPAND, 10)
-
-        self._panel.SetSizer(main_sizer)
-        self._panel.Layout()
-
-    def _confirm_ffmpeg_download(self) -> bool:
-        """Ask the user, once, before downloading a missing FFmpeg."""
-        size = get_install_size()
-
-        if (
-            self._ffmpeg_asked
-            or self.opt_manager.options.get("disable_update", False)
-            or size is None
-            or find_ffmpeg(self.opt_manager.options.get("ffmpeg_path", "")) is not None
-        ):
-            return False
-
-        self._ffmpeg_asked = True
-        dlg = MessageDialog(
-            self,
-            _(
-                "FFmpeg was not found. It is needed for MP3 and high quality video.\n"
-                "Download it now? About {0} MB to download and {1} MB on disk."
-            ).format(*size),
-            "FFmpeg",
-            self._dark_mode,
-        )
-        result = dlg.ShowModal() == wx.ID_YES
-        dlg.Destroy()
-
-        return result
-
-    def _update_youtubedl(self, **kwargs):
-        """Update youtube-dl binary to the latest version.
-
-        Args:
-            kwargs: See updatemanager.UpdateThread.
-
-        """
-        if self.download_manager is not None and self.download_manager.is_alive():
-            self._create_popup(
-                self.DOWNLOAD_ACTIVE, self.WARNING_LABEL, wx.OK | wx.ICON_EXCLAMATION
-            )
-        elif self.update_thread is not None and self.update_thread.is_alive():
-            self._create_popup(
-                self.UPDATE_ACTIVE, self.INFO_LABEL, wx.OK | wx.ICON_INFORMATION
-            )
         else:
-            self.update_thread = UpdateThread(self.opt_manager, **kwargs)
+            event.Skip()
 
-    def _status_bar_write(self, msg: str):
-        """Display msg in the status bar."""
-        self._status_bar.SetStatusText(msg)
+    def _save_options(self) -> None:
+        options = self.opt_manager.options
 
-    def _reset_widgets(self):
-        """Resets GUI widgets after update or download process."""
-        self._buttons["start"].SetLabel(self.START_LABEL)
-        self._buttons["start"].SetToolTip(wx.ToolTip(self.START_LABEL))
-        self._buttons["start"].SetBitmap(self._bitmaps["start"], wx.TOP)
+        if not self.IsMaximized() and not self.IsIconized():
+            options["main_win_size"] = self.GetSize().Get()
 
-    def _print_stats(self):
-        """Display download stats in the status bar."""
-        suc_downloads = self.download_manager.successful
-        dtime = get_time(self.download_manager.time_it_took)
-
-        msg = self.SUCC_REPORT_MSG.format(
-            suc_downloads,
-            dtime["days"],
-            dtime["hours"],
-            dtime["minutes"],
-            dtime["seconds"],
-        )
-
-        self._status_bar_write(msg)
-
-    def _after_download(self):
-        """Run tasks after download process has been completed.
-
-        Note:
-            Here you can add any tasks you want to run after the
-            download process has been completed.
-
-        """
-        if self.opt_manager.options.get("shutdown", False):
-            dlg = ShutdownDialog(
-                self, 60, _("Shutting down in {0} second(s)"), _("Shutdown")
-            )
-            result = dlg.ShowModal() == wx.ID_OK
-            dlg.Destroy()
-
-            if result:
-                self.opt_manager.save_to_file()
-                success = shutdown_sys(
-                    self.opt_manager.options.get("sudo_password", "")
-                )
-
-                if success:
-                    self._status_bar_write(self.SHUTDOWN_MSG)
-                else:
-                    self._status_bar_write(self.SHUTDOWN_ERR)
-        elif self.opt_manager.options["show_completion_popup"]:
-            self._create_popup(
-                self.DL_COMPLETED_MSG, self.INFO_LABEL, wx.OK | wx.ICON_INFORMATION
-            )
-
-    # noinspection PyUnusedLocal,PyProtectedMember
-    def _download_worker_handler(self, signal: str, data: dict[str, Any] | None = None):
-        """downloadmanager.Worker thread handler.
-
-        Handles messages from the Worker thread.
-
-        Args:
-            See downloadmanager.Worker _talk_to_gui() method.
-
-        """
-
-        download_item: DownloadItem | None = self._download_list.get_item(data["index"])
-
-        assert download_item is not None
-        assert data is not None
-
-        download_item.update_stats(data)
-        row = self._download_list.index(data["index"])
-        self._status_list._update_from_item(row, download_item)
-
-    # noinspection PyUnusedLocal
-    def _download_manager_handler(
-        self, signal: str, data: dict[str, str] | None = None
-    ):
-        """downloadmanager.DownloadManager thread handler.
-
-        Handles messages from the DownloadManager thread.
-
-        Args:
-            See downloadmanager.DownloadManager _talk_to_gui() method.
-
-        """
-        # TODO: REFACTOR Manage better the signal stage
-
-        if signal == "closed":
-            self._status_bar_write(self.CLOSED_MSG)
-            self._reset_widgets()
-            self.download_manager = None
-            self._app_timer.Stop()
-        elif signal == "closing":
-            self._status_bar_write(self.CLOSING_MSG)
-        elif signal == "finished":
-            self._print_stats()
-            self._reset_widgets()
-            self.download_manager = None
-            self._app_timer.Stop()
-            self._after_download()
-            # NOTE Remove from here and downloadmanager
-            # since now we have the wx.Timer to check progress
-
-    def _update_handler(self, signal: str, data: list[str] = None):
-        """updatemanager.UpdateThread thread handler.
-
-        Handles messages from the UpdateThread thread.
-
-        Args:
-            See updatemanager.UpdateThread _talk_to_gui() method.
-
-        """
-
-        if signal == "download":
-            self._status_bar_write(self.UPDATING_MSG)
-        elif signal == "error":
-            self._status_bar_write(self.UPDATE_ERR_MSG.format(data))
-        elif signal == "correct":
-            self._status_bar_write(self.UPDATE_SUCC_MSG)
-        elif signal == "ffmpeg_download":
-            self._status_bar_write(self.FFMPEG_UPDATING_MSG.format(data))
-        elif signal == "ffmpeg_error":
-            self._status_bar_write(self.FFMPEG_ERR_MSG.format(data))
-        elif signal == "ffmpeg_correct":
-            self._status_bar_write(self.FFMPEG_SUCC_MSG)
-        else:
-            self._reset_widgets()
-            self.update_thread = None
-
-    def _get_urls(self) -> list[str]:
-        """Returns urls list."""
-        return [line for line in self._url_list.GetValue().split("\n") if line]
-
-    def _start_download(self):
-        if self._status_list.is_empty():
-            self._create_popup(
-                _("No items to download"),
-                self.WARNING_LABEL,
-                wx.OK | wx.ICON_EXCLAMATION,
-            )
-        else:
-            install_ffmpeg = self._confirm_ffmpeg_download()
-
-            self._app_timer.Start(100)
-            self.download_manager = DownloadManager(
-                self,
-                self._download_list,
-                self.opt_manager,
-                self.log_manager,
-                install_ffmpeg=install_ffmpeg,
-            )
-
-            self._status_bar_write(self.DOWNLOAD_STARTED)
-            self._buttons["start"].SetLabel(self.STOP_LABEL)
-            self._buttons["start"].SetToolTip(wx.ToolTip(self.STOP_LABEL))
-            self._buttons["start"].SetBitmap(self._bitmaps["stop"], wx.TOP)
-
-    def _paste_from_clipboard(self):
-        """Paste the content of the clipboard to the self._url_list widget.
-        It also adds a new line at the end of the data if not exist.
-
-        """
-        if (
-            not wx.TheClipboard.IsOpened()
-            and wx.TheClipboard.Open()
-            and wx.TheClipboard.IsSupported(wx.DataFormat(wx.DF_UNICODETEXT))
-        ):
-            data = wx.TextDataObject()
-            wx.TheClipboard.GetData(data)
-
-            data = data.GetText()
-
-            if data != "" and data[-1] != "\n":
-                data += "\n"
-
-            self._url_list.WriteText(data)
-
-            wx.TheClipboard.Close()
-
-    def _on_urllist_edit(self, event):
-        """Event handler of the self._url_list widget.
-
-        This method is triggered when the users pastes text into
-        the URLs list either by using CTRL+V or by using the middle
-        click of the mouse.
-
-        """
-        if event.GetEventType() == wx.EVT_TEXT_PASTE.typeId:
-            self._paste_from_clipboard()
-        else:
-            wx.TheClipboard.UsePrimarySelection(True)
-            self._paste_from_clipboard()
-            wx.TheClipboard.UsePrimarySelection(False)
-
-    # noinspection PyUnusedLocal
-    def _on_update(self, event):
-        """Event handler of the self._update_btn widget.
-
-        This method is used when the update button is pressed to start
-        the update process.
-
-        Note:
-            Currently there is not way to stop the update process.
-
-        """
-        if self.opt_manager.options.get("disable_update", False):
-            self._create_popup(
-                _(
-                    "Updates are disabled for your system. "
-                    "Please use the system's package manager to update the CLI Backend."
-                ),
-                self.INFO_LABEL,
-                wx.OK | wx.ICON_INFORMATION,
-            )
-        else:
-            self._update_youtubedl(install_ffmpeg=self._confirm_ffmpeg_download())
-
-    # noinspection PyUnusedLocal
-    def _on_update_ffmpeg(self, event):
-        """Event handler of the FFmpeg item of the settings menu.
-
-        This is the only way to replace a working FFmpeg.
-
-        """
-        ffmpeg = find_ffmpeg(self.opt_manager.options.get("ffmpeg_path", ""))
-
-        if ffmpeg is not None and ffmpeg.source != FFmpegLocation.MANAGED:
-            dlg = MessageDialog(
-                self,
-                _(
-                    "yt-dlg uses the FFmpeg found in {0}. "
-                    "It has priority over the downloaded one. Download anyway?"
-                ).format(ffmpeg.ffmpeg),
-                "FFmpeg",
-                self._dark_mode,
-            )
-            result = dlg.ShowModal() == wx.ID_YES
-            dlg.Destroy()
-
-            if not result:
-                return
-
-        self._update_youtubedl(update_backend=False, reinstall_ffmpeg=True)
-
-    # noinspection PyUnusedLocal
-    def _on_options(self, event):
-        """Event handler of the self._options_btn widget.
-
-        This method is used when the options button is pressed to show
-        the options window.
-
-        """
-        self._options_frame.load_all_options()
-        self._options_frame.Show()
-
-    # noinspection PyUnusedLocal
-    def _on_close(self, event):
-        """Event handler for the wx.EVT_CLOSE event.
-
-        This method is used when the user tries to close the program
-        to save the options and make sure that the download & update
-        processes are not running.
-
-        """
-        result = True
-
-        if self.opt_manager.options.get("confirm_exit", True):
-            dlg = MessageDialog(
-                self,
-                _("Are you sure you want to exit?"),
-                _("Exit"),
-                self._dark_mode,
-            )
-
-            result = dlg.ShowModal() == wx.ID_YES
-            dlg.Destroy()
-
-        if result:
-            self.close()
-
-    def close(self):
-        if self.download_manager:
-            self.download_manager.stop_downloads()
-            self.download_manager.join()
-
-        if self.update_thread:
-            self.update_thread.cancel()
-            self.update_thread.join()
-
-        # Store main-options frame size
-        self.opt_manager.options["main_win_size"] = self.GetSize()
-        self.opt_manager.options["opts_win_size"] = self._options_frame.GetSize()
-
-        self.opt_manager.options["save_path_dirs"] = self._path_combobox.GetStrings()
-
-        self._options_frame.save_all_options()
+        options["save_path_dirs"] = self.add_panel.path.GetStrings()
         self.opt_manager.save_to_file()
 
+    def _on_close(self, event: wx.CloseEvent) -> None:
+        if (
+            event.CanVeto()
+            and self.opt_manager.options["confirm_exit"]
+            and not self._confirm(_("Are you sure you want to exit?"), _("Exit"))
+        ):
+            event.Veto()
+            return
+
+        self.close()
+
+    def close(self) -> None:
+        """Stop the threads, save the options and close the window."""
+        self._message_timer.Stop()
+        self.controller.close()
+        self._save_options()
         self.Destroy()

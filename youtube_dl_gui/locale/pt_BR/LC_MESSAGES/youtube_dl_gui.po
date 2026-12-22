@@ -21,11 +21,11 @@ msgstr ""
 
 #: youtube_dl_gui/app.py:148
 msgid "Failed to locate CLI Backend and updates are disabled"
-msgstr ""
+msgstr "O programa de download não foi encontrado e as atualizações estão desativadas"
 
 #: youtube_dl_gui/app.py:149
 msgid "Error"
-msgstr ""
+msgstr "Erro"
 
 #: youtube_dl_gui/formats.py:10
 msgid "ID"
@@ -218,7 +218,7 @@ msgstr "Porcentagem"
 
 #: youtube_dl_gui/mainframe.py:297
 msgid "ETA"
-msgstr "ETA"
+msgstr "Restante"
 
 #: youtube_dl_gui/mainframe.py:298
 msgid "Speed"
@@ -238,7 +238,7 @@ msgstr "Comandos"
 
 #: youtube_dl_gui/mainframe.py:393 youtube_dl_gui/widgets.py:517
 msgid "Clip Multimedia"
-msgstr ""
+msgstr "Recortar trecho"
 
 #: youtube_dl_gui/mainframe.py:394
 msgid "Open destination"
@@ -312,7 +312,7 @@ msgstr "Nenhum item para download"
 msgid ""
 "Updates are disabled for your system. Please use the system's package "
 "manager to update the CLI Backend."
-msgstr ""
+msgstr "As atualizações estão desativadas no seu sistema. Use o gerenciador de pacotes do sistema para atualizar o programa de download."
 
 #: youtube_dl_gui/mainframe.py:1420
 msgid "Are you sure you want to exit?"
@@ -352,19 +352,19 @@ msgstr "Extra"
 
 #: youtube_dl_gui/optionsframe.py:333 youtube_dl_gui/optionsframe.py:722
 msgid "Albanian"
-msgstr ""
+msgstr "Albanês"
 
 #: youtube_dl_gui/optionsframe.py:334
 msgid "Arabic"
-msgstr ""
+msgstr "Árabe"
 
 #: youtube_dl_gui/optionsframe.py:335
 msgid "Cuba"
-msgstr ""
+msgstr "Cuba"
 
 #: youtube_dl_gui/optionsframe.py:336
 msgid "Czech"
-msgstr ""
+msgstr "Tcheco"
 
 #: youtube_dl_gui/optionsframe.py:337 youtube_dl_gui/optionsframe.py:712
 msgid "German"
@@ -385,15 +385,15 @@ msgstr "Italiano"
 
 #: youtube_dl_gui/optionsframe.py:341
 msgid "Japanese"
-msgstr ""
+msgstr "Japonês"
 
 #: youtube_dl_gui/optionsframe.py:342
 msgid "Korean"
-msgstr ""
+msgstr "Coreano"
 
 #: youtube_dl_gui/optionsframe.py:343 youtube_dl_gui/optionsframe.py:716
 msgid "Polish"
-msgstr ""
+msgstr "Polonês"
 
 #: youtube_dl_gui/optionsframe.py:344 youtube_dl_gui/optionsframe.py:717
 msgid "Portuguese"
@@ -405,7 +405,7 @@ msgstr "Russo"
 
 #: youtube_dl_gui/optionsframe.py:346
 msgid "Slovak"
-msgstr ""
+msgstr "Eslovaco"
 
 #: youtube_dl_gui/optionsframe.py:347 youtube_dl_gui/optionsframe.py:719
 msgid "Spanish"
@@ -413,11 +413,11 @@ msgstr "Espanhol"
 
 #: youtube_dl_gui/optionsframe.py:348
 msgid "Simplified Chinese"
-msgstr ""
+msgstr "Chinês simplificado"
 
 #: youtube_dl_gui/optionsframe.py:349
 msgid "Traditional Chinese"
-msgstr ""
+msgstr "Chinês tradicional"
 
 #: youtube_dl_gui/optionsframe.py:352
 msgid "Language"
@@ -441,7 +441,7 @@ msgstr "Mais opções"
 
 #: youtube_dl_gui/optionsframe.py:371
 msgid "Dark theme"
-msgstr ""
+msgstr "Tema escuro"
 
 #: youtube_dl_gui/optionsframe.py:373
 msgid "Confirm on exit"
@@ -533,7 +533,7 @@ msgstr "Turco"
 
 #: youtube_dl_gui/optionsframe.py:723
 msgid "Chinese"
-msgstr ""
+msgstr "Chinês"
 
 #: youtube_dl_gui/optionsframe.py:727
 msgid "None"
@@ -633,7 +633,7 @@ msgstr "Limpar Log"
 
 #: youtube_dl_gui/optionsframe.py:1062
 msgid "CLI Backend"
-msgstr ""
+msgstr "Programa de download"
 
 #: youtube_dl_gui/optionsframe.py:1066
 msgid "CLI Backend command line options (e.g. --help)"
@@ -645,7 +645,7 @@ msgstr "Opções extras"
 
 #: youtube_dl_gui/optionsframe.py:1072
 msgid "Debug CLI Backend"
-msgstr ""
+msgstr "Depurar o programa de download"
 
 #: youtube_dl_gui/optionsframe.py:1073
 msgid "Ignore errors"
@@ -653,7 +653,7 @@ msgstr "Ignorar erros"
 
 #: youtube_dl_gui/optionsframe.py:1074
 msgid "Ignore CLI Backend config"
-msgstr ""
+msgstr "Ignorar a configuração do programa de download"
 
 #: youtube_dl_gui/optionsframe.py:1075
 msgid "No mtime"
@@ -665,11 +665,11 @@ msgstr "Preferir HLS nativo"
 
 #: youtube_dl_gui/widgets.py:373
 msgid "Yes"
-msgstr ""
+msgstr "Sim"
 
 #: youtube_dl_gui/widgets.py:374
 msgid "No"
-msgstr ""
+msgstr "Não"
 
 #: youtube_dl_gui/widgets.py:440 youtube_dl_gui/widgets.py:696
 msgid "Cancel"
@@ -677,15 +677,15 @@ msgstr "Cancelar"
 
 #: youtube_dl_gui/widgets.py:529
 msgid "Clip start"
-msgstr ""
+msgstr "Início do trecho"
 
 #: youtube_dl_gui/widgets.py:549
 msgid "Clip end"
-msgstr ""
+msgstr "Fim do trecho"
 
 #: youtube_dl_gui/widgets.py:665
 msgid "Invalid timespan"
-msgstr ""
+msgstr "Intervalo inválido"
 
 #: youtube_dl_gui/widgets.py:695
 msgid "OK"
@@ -722,3 +722,395 @@ msgstr "O yt-dlg usa o FFmpeg encontrado em {0}. Ele tem prioridade sobre o baix
 #: youtube_dl_gui/mainframe.py
 msgid "FFmpeg was not found. It is needed for MP3 and high quality video.\nDownload it now? About {0} MB to download and {1} MB on disk."
 msgstr "O FFmpeg não foi encontrado. Ele é necessário para MP3 e vídeo em alta qualidade.\nBaixar agora? Cerca de {0} MB de download e {1} MB em disco."
+
+#: youtube_dl_gui/labels.py
+msgid "The queue is empty"
+msgstr "A fila está vazia"
+
+#: youtube_dl_gui/labels.py
+msgid "Best quality"
+msgstr "Melhor qualidade"
+
+#: youtube_dl_gui/labels.py
+msgid "Up to 1080p"
+msgstr "Até 1080p"
+
+#: youtube_dl_gui/labels.py
+msgid "Up to 720p"
+msgstr "Até 720p"
+
+#: youtube_dl_gui/labels.py
+msgid "MP3 audio"
+msgstr "Áudio MP3"
+
+#: youtube_dl_gui/labels.py
+msgid "Original audio"
+msgstr "Áudio original"
+
+#: youtube_dl_gui/labels.py
+msgid "Queued"
+msgstr "Na fila"
+
+#: youtube_dl_gui/labels.py
+msgid "Preparing"
+msgstr "Preparando"
+
+#: youtube_dl_gui/labels.py
+msgid "Downloading"
+msgstr "Baixando"
+
+#: youtube_dl_gui/labels.py
+msgid "Processing"
+msgstr "Processando"
+
+#: youtube_dl_gui/labels.py
+msgid "Paused"
+msgstr "Pausado"
+
+#: youtube_dl_gui/labels.py
+msgid "Completed"
+msgstr "Concluído"
+
+#: youtube_dl_gui/labels.py
+msgid "Cancelled"
+msgstr "Cancelado"
+
+#: youtube_dl_gui/labels.py
+msgid "Completed with warnings"
+msgstr "Concluído com avisos"
+
+#: youtube_dl_gui/labels.py
+msgid "Already downloaded"
+msgstr "Já baixado"
+
+#: youtube_dl_gui/labels.py
+msgid "Filesize out of limits"
+msgstr "Tamanho fora dos limites"
+
+#: youtube_dl_gui/labels.py
+msgid "Active"
+msgstr "Ativos"
+
+#: youtube_dl_gui/mainframe.py
+msgid "Only add to the queue"
+msgstr "Só adicionar à fila"
+
+#: youtube_dl_gui/mainframe.py
+msgid "Try again"
+msgstr "Tentar de novo"
+
+#: youtube_dl_gui/mainframe.py
+msgid "Move up"
+msgstr "Mover para cima"
+
+#: youtube_dl_gui/mainframe.py
+msgid "Move down"
+msgstr "Mover para baixo"
+
+#: youtube_dl_gui/mainframe.py
+msgid "Copy URL"
+msgstr "Copiar URL"
+
+#: youtube_dl_gui/mainframe.py
+msgid "Copy command"
+msgstr "Copiar comando"
+
+#: youtube_dl_gui/mainframe.py
+msgid "Preferences"
+msgstr "Preferências"
+
+#: youtube_dl_gui/mainframe.py
+msgid "Locate FFmpeg"
+msgstr "Localizar o FFmpeg"
+
+#: youtube_dl_gui/mainframe.py
+msgid "Successful downloads: {0} ({1})"
+msgstr "Downloads concluídos: {0} ({1})"
+
+#: youtube_dl_gui/mainframe.py
+msgid "Remove"
+msgstr "Remover"
+
+#: youtube_dl_gui/mainframe.py
+msgid "Update {0}"
+msgstr "Atualizar o {0}"
+
+#: youtube_dl_gui/mainframe.py
+msgid "No FFmpeg: MP3 and HD may fail"
+msgstr "Sem FFmpeg: MP3 e HD podem falhar"
+
+#: youtube_dl_gui/mainframe.py
+msgid "Links that were already in the queue: {0}"
+msgstr "Links que já estavam na fila: {0}"
+
+#: youtube_dl_gui/mainframe.py
+msgid "Install now"
+msgstr "Instalar agora"
+
+#: youtube_dl_gui/mainframe.py
+msgid "Learn more"
+msgstr "Saiba mais"
+
+#: youtube_dl_gui/mainframe.py
+msgid "Ignore"
+msgstr "Ignorar"
+
+#: youtube_dl_gui/mainframe.py
+msgid "Unable to use the directory '{0}': {1}"
+msgstr "Não foi possível usar a pasta '{0}': {1}"
+
+#: youtube_dl_gui/mainframe.py
+msgid "{0} is needed to download videos"
+msgstr "O {0} é necessário para baixar vídeos"
+
+#: youtube_dl_gui/mainframe.py
+msgid "Locate"
+msgstr "Localizar"
+
+#: youtube_dl_gui/mainframe.py
+msgid "Install"
+msgstr "Instalar"
+
+#: youtube_dl_gui/mainframe.py
+msgid "The file does not exist: {0}"
+msgstr "O arquivo não existe: {0}"
+
+#: youtube_dl_gui/mainframe.py
+msgid "Downloading {0}: {1}%"
+msgstr "Baixando o {0}: {1}%"
+
+#: youtube_dl_gui/mainframe.py
+msgid "Downloading {0}..."
+msgstr "Baixando o {0}..."
+
+#: youtube_dl_gui/mainframe.py
+msgid "{0} was installed"
+msgstr "O {0} foi instalado"
+
+#: youtube_dl_gui/mainframe.py
+msgid "Failed to install {0}: {1}"
+msgstr "Falha ao instalar o {0}: {1}"
+
+#: youtube_dl_gui/optionsframe.py
+msgid "Appearance"
+msgstr "Aparência"
+
+#: youtube_dl_gui/optionsframe.py
+msgid "These changes take effect after a restart"
+msgstr "Estas mudanças valem depois de reiniciar"
+
+#: youtube_dl_gui/optionsframe.py
+msgid "Confirmations"
+msgstr "Confirmações"
+
+#: youtube_dl_gui/optionsframe.py
+msgid "When the queue ends"
+msgstr "Quando a fila terminar"
+
+#: youtube_dl_gui/optionsframe.py
+msgid "Show a system notification"
+msgstr "Mostrar uma notificação do sistema"
+
+#: youtube_dl_gui/optionsframe.py
+msgid "Shut down the computer"
+msgstr "Desligar o computador"
+
+#: youtube_dl_gui/optionsframe.py
+msgid "Destination"
+msgstr "Destino"
+
+#: youtube_dl_gui/optionsframe.py
+msgid "Default folder"
+msgstr "Pasta padrão"
+
+#: youtube_dl_gui/optionsframe.py
+msgid "Filename"
+msgstr "Nome do arquivo"
+
+#: youtube_dl_gui/optionsframe.py
+msgid "Modification date"
+msgstr "Data de modificação"
+
+#: youtube_dl_gui/optionsframe.py
+msgid "Use the download date instead of the video date"
+msgstr "Usar a data do download em vez da data do vídeo"
+
+#: youtube_dl_gui/optionsframe.py
+msgid "Quality"
+msgstr "Qualidade"
+
+#: youtube_dl_gui/optionsframe.py
+msgid "Default format"
+msgstr "Formato padrão"
+
+#: youtube_dl_gui/optionsframe.py
+msgid "Custom format"
+msgstr "Formato personalizado"
+
+#: youtube_dl_gui/optionsframe.py
+msgid "Filter"
+msgstr "Filtro"
+
+#: youtube_dl_gui/optionsframe.py
+msgid "Don't convert"
+msgstr "Não converter"
+
+#: youtube_dl_gui/optionsframe.py
+msgid "Convert to audio"
+msgstr "Converter para áudio"
+
+#: youtube_dl_gui/optionsframe.py
+msgid "After the download"
+msgstr "Depois do download"
+
+#: youtube_dl_gui/optionsframe.py
+msgid "Automatic"
+msgstr "Automático"
+
+#: youtube_dl_gui/optionsframe.py
+msgid "Location"
+msgstr "Local"
+
+#: youtube_dl_gui/optionsframe.py
+msgid "Download"
+msgstr "Baixar"
+
+#: youtube_dl_gui/optionsframe.py
+msgid "First video"
+msgstr "Primeiro vídeo"
+
+#: youtube_dl_gui/optionsframe.py
+msgid "Last video"
+msgstr "Último vídeo"
+
+#: youtube_dl_gui/optionsframe.py
+msgid "Maximum downloads"
+msgstr "Máximo de downloads"
+
+#: youtube_dl_gui/optionsframe.py
+msgid "0 means no limit"
+msgstr "0 significa sem limite"
+
+#: youtube_dl_gui/optionsframe.py
+msgid "The passwords are not saved when you exit"
+msgstr "As senhas não são salvas ao sair"
+
+#: youtube_dl_gui/optionsframe.py
+msgid "Program"
+msgstr "Programa"
+
+#: youtube_dl_gui/optionsframe.py
+msgid "Simultaneous downloads"
+msgstr "Downloads simultâneos"
+
+#: youtube_dl_gui/optionsframe.py
+msgid "Extra arguments"
+msgstr "Argumentos extras"
+
+#: youtube_dl_gui/optionsframe.py
+msgid "Restore the options of this page"
+msgstr "Restaurar as opções desta página"
+
+#: youtube_dl_gui/optionsframe.py
+msgid "Insert"
+msgstr "Inserir"
+
+#: youtube_dl_gui/optionsframe.py
+msgid "Files"
+msgstr "Arquivos"
+
+#: youtube_dl_gui/optionsframe.py
+msgid "Subtitles and playlists"
+msgstr "Legendas e playlists"
+
+#: youtube_dl_gui/optionsframe.py
+msgid "Network and account"
+msgstr "Rede e conta"
+
+#: youtube_dl_gui/optionsframe.py
+msgid "Restore defaults"
+msgstr "Restaurar padrões"
+
+#: youtube_dl_gui/optionsframe.py
+msgid "Restore the default options of the page '{0}'?"
+msgstr "Restaurar as opções padrão da página '{0}'?"
+
+#: youtube_dl_gui/optionsframe.py
+msgid "Preview"
+msgstr "Exemplo"
+
+#: youtube_dl_gui/optionsframe.py
+msgid "In use: {0}"
+msgstr "Em uso: {0}"
+
+#: youtube_dl_gui/optionsframe.py
+msgid "not found"
+msgstr "não encontrado"
+
+#: youtube_dl_gui/optionsframe.py
+msgid "Open log"
+msgstr "Abrir log"
+
+#: youtube_dl_gui/optionsframe.py
+msgid "Clear log"
+msgstr "Limpar log"
+
+#: youtube_dl_gui/optionsframe.py
+msgid "after a restart"
+msgstr "depois de reiniciar"
+
+#: youtube_dl_gui/panels.py
+msgid "Progress"
+msgstr "Progresso"
+
+#: youtube_dl_gui/panels.py
+msgid "Open file"
+msgstr "Abrir arquivo"
+
+#: youtube_dl_gui/panels.py
+msgid "Clear completed"
+msgstr "Limpar concluídos"
+
+#: youtube_dl_gui/panels.py
+msgid "More actions"
+msgstr "Mais ações"
+
+#: youtube_dl_gui/panels.py
+msgid "Paste or drop one or more links, one per line"
+msgstr "Cole ou arraste um ou mais links, um por linha"
+
+#: youtube_dl_gui/panels.py
+msgid "Add to the queue and start"
+msgstr "Adicionar à fila e iniciar"
+
+#: youtube_dl_gui/panels.py
+msgid "Format"
+msgstr "Formato"
+
+#: youtube_dl_gui/panels.py
+msgid "Save to"
+msgstr "Salvar em"
+
+#: youtube_dl_gui/panels.py
+msgid "Open"
+msgstr "Abrir"
+
+#: youtube_dl_gui/panels.py
+msgid "Paste a link above and press Download to start"
+msgstr "Cole um link acima e clique em Baixar para começar"
+
+#: youtube_dl_gui/panels.py
+msgid "Log"
+msgstr "Log"
+
+#: youtube_dl_gui/panels.py
+msgid "Settings"
+msgstr "Ajustes"
+
+#: youtube_dl_gui/panels.py
+msgid "Stop all"
+msgstr "Parar tudo"
+
+#: youtube_dl_gui/panels.py
+msgid "Start queue"
+msgstr "Iniciar fila"

@@ -16,8 +16,10 @@ from pathlib import Path
 from queue import Queue
 from threading import Event, Thread
 from time import sleep
-from typing import IO, Any, Callable
+from typing import IO, Callable
 
+from .adapters import BackendAdapter, get_adapter
+from .models import DownloadResult, DownloadState, DownloadUpdate
 from .utils import IS_WINDOWS, get_encoding
 
 # Tags printed by the CLI Backends while they work on an already downloaded file.
@@ -173,6 +175,9 @@ class YoutubeDLDownloader:
         log_data (Callable): Optional callback function to write data to
             the log file.
 
+        adapter (BackendAdapter): Optional adapter, by default it depends
+            on the name of the binary.
+
     Warnings:
         The caller is responsible for calling the close() method after he has
         finished with the object in order for the object to be able to properly
@@ -209,12 +214,14 @@ class YoutubeDLDownloader:
     def __init__(
         self,
         youtubedl_path: str,
-        data_hook: Callable[[dict[str, Any]], None] | None = None,
+        data_hook: Callable[[DownloadUpdate], None] | None = None,
         log_data: Callable[[str], None] | None = None,
+        adapter: BackendAdapter | None = None,
     ):
         self.youtubedl_path: str = youtubedl_path
         self.data_hook = data_hook
         self.log_data = log_data
+        self.adapter: BackendAdapter = adapter or get_adapter(youtubedl_path)
 
         self._return_code: int = self.OK
         self._proc: subprocess.Popen | None = None
@@ -245,11 +252,16 @@ class YoutubeDLDownloader:
 
         """
         self._return_code = self.OK
-        self._stopped = False
         self._error_message = ""
 
-        cmd = self._get_cmd(url, options)
-        self._create_process(cmd)
+        if self._stopped:
+            self._set_returncode(self.STOPPED)
+        else:
+            self._create_process(self._get_cmd(url, options))
+
+        if self._stopped:
+            # stop() was called before the process existed
+            self.stop()
 
         if self._proc is not None:
             self._stderr_reader.attach_filedescriptor(self._proc.stderr)
@@ -260,12 +272,18 @@ class YoutubeDLDownloader:
         # We don't need to read stderr in real time
         self._process_stderr()
 
-        if self._proc is not None and not self._stopped:
+        if self._proc is not None and self._return_code != self.STOPPED:
             self._check_exit_code(self._proc.returncode)
 
         self._last_data_hook()
+        self._proc = None
+        self._stopped = False
 
         return self._return_code
+
+    def reset_stop(self) -> None:
+        """Forget a stop() called when there were no downloads."""
+        self._stopped = False
 
     def _read_stdout(self, proc: subprocess.Popen) -> None:
         """Extract the data from the process stdout until the process closes it."""
@@ -280,9 +298,9 @@ class YoutubeDLDownloader:
                 stdout = line.rstrip()
 
                 if stdout:
-                    data_dict = extract_data(stdout)
-                    self._extract_info(data_dict)
-                    self._hook_data(data_dict)
+                    update = self.adapter.parse(stdout)
+                    self._check_result(update)
+                    self._hook_data(update)
 
     def _process_stderr(self) -> None:
         """Log the stderr and keep the message that describes the problem."""
@@ -328,30 +346,36 @@ class YoutubeDLDownloader:
             self._set_returncode(self.ERROR)
 
     def stop(self) -> None:
-        """Stop the download process and set return code to STOPPED."""
-        if not self._proc_is_alive():
-            return
+        """Stop the download process and set return code to STOPPED.
 
+        If the process does not exist yet it won't be created.
+        """
         # Set the state before killing the process, download() is
         # running on another thread and reads it when the process ends
         self._stopped = True
+
+        # download() can finish at any moment
+        proc = self._proc
+
+        if proc is None or proc.poll() is not None:
+            return
+
         self._set_returncode(self.STOPPED)
 
         # NOTE Do not close the pipes here. close() blocks while another
         # thread is reading from the pipe i.e. until the process ends
-        self._kill_process()
+        self._kill_process(proc)
 
-    def _kill_process(self) -> None:
+    @staticmethod
+    def _kill_process(proc: subprocess.Popen) -> None:
         """Kill the process and its children (e.g. ffmpeg)."""
-        assert self._proc is not None
-
         if IS_WINDOWS:
             # os.killpg is not available on Windows. Popen.kill is not enough,
             # the standalone binaries run the real process as a child
             # See: https://bugs.python.org/issue5115
             with contextlib.suppress(OSError, subprocess.SubprocessError):
                 subprocess.run(
-                    ["taskkill", "/F", "/T", "/PID", str(self._proc.pid)],
+                    ["taskkill", "/F", "/T", "/PID", str(proc.pid)],
                     stdin=subprocess.DEVNULL,
                     stdout=subprocess.DEVNULL,
                     stderr=subprocess.DEVNULL,
@@ -359,13 +383,13 @@ class YoutubeDLDownloader:
                     timeout=10,
                 )
 
-            if self._proc_is_alive():
+            if proc.poll() is None:
                 with contextlib.suppress(OSError):
-                    self._proc.kill()
+                    proc.kill()
         else:
             # macOS raises PermissionError if the process has just finished
             with contextlib.suppress(ProcessLookupError, PermissionError):
-                os.killpg(self._proc.pid, signal.SIGKILL)  # type: ignore
+                os.killpg(proc.pid, signal.SIGKILL)  # type: ignore
 
     def close(self) -> None:
         """Destructor like function for the object."""
@@ -384,67 +408,41 @@ class YoutubeDLDownloader:
         return warning_error in ["WARNING", "ERROR"]
 
     def _last_data_hook(self) -> None:
-        """Set the last data information based on the return code."""
-        data_dictionary: dict[str, str] = {
-            "status": "",
-            "speed": "",
-            "eta": "",
-            "error_message": "",
-        }
+        """Report the final state based on the return code."""
+        state, result = {
+            self.OK: (DownloadState.COMPLETED, DownloadResult.NONE),
+            self.WARNING: (DownloadState.COMPLETED, DownloadResult.WARNING),
+            self.ERROR: (DownloadState.FAILED, DownloadResult.NONE),
+            self.FILESIZE_ABORT: (DownloadState.FAILED, DownloadResult.FILESIZE_ABORT),
+            self.ALREADY: (DownloadState.COMPLETED, DownloadResult.ALREADY_DOWNLOADED),
+            self.STOPPED: (DownloadState.CANCELLED, DownloadResult.NONE),
+        }[self._return_code]
+        has_message = self._return_code in (self.ERROR, self.WARNING)
 
-        if self._return_code in (self.ERROR, self.WARNING):
-            data_dictionary["error_message"] = self._error_message
+        self._hook_data(
+            DownloadUpdate(
+                state=state,
+                result=result,
+                error_message=self._error_message if has_message else "",
+            )
+        )
 
-        if self._return_code == self.OK:
-            data_dictionary["status"] = "Finished"
-        elif self._return_code == self.ERROR:
-            data_dictionary["status"] = "Error"
-        elif self._return_code == self.WARNING:
-            data_dictionary["status"] = "Warning"
-        elif self._return_code == self.STOPPED:
-            data_dictionary["status"] = "Stopped"
-        elif self._return_code == self.ALREADY:
-            data_dictionary["status"] = "Already Downloaded"
-        else:
-            data_dictionary["status"] = "Filesize Abort"
-
-        self._hook_data(data_dictionary)
-
-    def _extract_info(self, data: dict[str, Any]) -> None:
-        """Extract informations about the download process from the given data.
-
-        Args:
-            data (dict): Python dictionary that contains different
-                keys. The keys are not standar the dictionary can also be
-                empty when there are no data to extract. See extract_data().
-
-        """
-        if "status" in data:
-            if data["status"] == "Already Downloaded":
-                # Set self._return_code to already downloaded
-                # and trash that key
-                self._set_returncode(self.ALREADY)
-                data["status"] = None
-
-            if data["status"] == "Filesize Abort":
-                # Set self._return_code to filesize abort
-                # and trash that key
-                self._set_returncode(self.FILESIZE_ABORT)
-                data["status"] = None
+    def _check_result(self, update: DownloadUpdate) -> None:
+        """Remember the results that are only reported in the stdout."""
+        if update.result is DownloadResult.ALREADY_DOWNLOADED:
+            self._set_returncode(self.ALREADY)
+        elif update.result is DownloadResult.FILESIZE_ABORT:
+            self._set_returncode(self.FILESIZE_ABORT)
 
     def _log(self, data: str) -> None:
         """Log data using the callback function."""
         if self.log_data is not None:
             self.log_data(data)
 
-    def _hook_data(self, data: dict[str, Any]):
+    def _hook_data(self, data: DownloadUpdate) -> None:
         """Pass data back to the caller."""
         if self.data_hook is not None:
             self.data_hook(data)
-
-    def _proc_is_alive(self) -> bool:
-        """Returns True if self._proc is alive else False."""
-        return False if self._proc is None else self._proc.poll() is None
 
     def _get_cmd(self, url: str, options: list[str] | None = None) -> list[str]:
         """Build the subprocess command.
@@ -461,6 +459,8 @@ class YoutubeDLDownloader:
 
         if options:
             cmd_list.extend(options)
+
+        cmd_list.extend(self.adapter.get_options())
 
         cmd_list.append(url)
         return cmd_list

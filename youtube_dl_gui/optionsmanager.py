@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from .formats import AUDIO_FORMATS, FORMATS, OUTPUT_FORMATS, VIDEO_FORMATS
+from .presets import BEST, PRESETS, migrate_format
 from .utils import YTDLP_BIN, check_path, decode_tuple, encode_tuple, get_default_lang
 
 
@@ -40,9 +41,12 @@ class OptionsManager:
 
     SETTINGS_FILENAME = "settings.json"
     SENSITIVE_KEYS = ("sudo_password", "password", "video_password")
-    MAIN_WIN_SIZE = (740, 490)
-    OPTS_WIN_SIZE = (640, 490)
+    MAIN_WIN_SIZE = (800, 600)
+    OPTS_WIN_SIZE = (720, 560)
     MIN_FRAME_SIZE = 100
+
+    # Increase it when the meaning of an option changes, see _migrate()
+    SCHEMA_VERSION = 2
 
     def __init__(self, config_path: str):
         self.config_path: str = config_path
@@ -56,6 +60,11 @@ class OptionsManager:
 
         Note:
             This method is automatically called by the constructor.
+        """
+        self.options = self.get_default_options()
+
+    def get_default_options(self) -> dict[str, Any]:
+        """Return a new dictionary with the default options.
 
         Options Description:
 
@@ -243,12 +252,19 @@ class OptionsManager:
 
             disable_update (bool): When True the update process will be disabled.
 
+            schema_version (int): Version of the settings file, see _migrate().
+
+            preset (str): Selected preset, see the presets module. The options
+                video_format, audio_format and to_audio are only used
+                by the custom preset.
+
             ffmpeg_path (str): Path of the ffmpeg binary, or its directory. When
                 it's empty yt-dlg looks for FFmpeg, see ffmpegmanager.find_ffmpeg().
 
         """
-        # REFACTOR Remove old options & check options validation
-        self.options = {
+        options: dict[str, Any] = {
+            "schema_version": self.SCHEMA_VERSION,
+            "preset": BEST,
             "save_path": str(Path().home()),
             "save_path_dirs": [
                 str(Path().home()),
@@ -321,12 +337,10 @@ class OptionsManager:
         # Set the youtubedl_path again if the disable_update option is set
         new_path: str = "/usr/bin"
 
-        if (
-            self.options["disable_update"]
-            and os.name != "nt"
-            and Path(new_path).exists()
-        ):
-            self.options["youtubedl_path"] = new_path
+        if options["disable_update"] and os.name != "nt" and Path(new_path).exists():
+            options["youtubedl_path"] = new_path
+
+        return options
 
     def load_from_file(self) -> None:
         """Load options from settings file.
@@ -357,7 +371,29 @@ class OptionsManager:
                 shutil.copyfile(settings_path, f"{settings_path}.bak")
             return
 
+        self._migrate(options)
         self.options.update(self._get_valid_options(options))
+
+    def _migrate(self, settings: dict[str, Any]) -> None:
+        """Convert the settings of an older version.
+
+        The version 1 does not have the schema_version option.
+
+        """
+        version = settings.get("schema_version", 1)
+
+        if not isinstance(version, int) or version < 2:
+            # The presets replaced the list of formats of the main window
+            settings.setdefault("preset", migrate_format(settings))
+
+            # The size of the old windows is too small
+            settings.pop("main_win_size", None)
+            settings.pop("opts_win_size", None)
+
+            version = 2
+
+        # Don't change the version of a newer yt-dlg
+        settings["schema_version"] = version
 
     def save_to_file(self) -> None:
         """Save options to settings file."""
@@ -442,11 +478,13 @@ class OptionsManager:
             "he",
             "sv",
             "tr",
+            "pl",
+            "sq",
+            "zh",
         )
 
         # Check if each key has a valid value
         rules_dict = {
-            "video_format": FORMATS.keys(),
             "second_video_format": VALID_VIDEO_FORMAT,
             "audio_format": VALID_AUDIO_FORMAT,
             "audio_quality": VALID_AUDIO_QUALITY,
@@ -455,6 +493,7 @@ class OptionsManager:
             "max_filesize_unit": VALID_FILESIZE_UNIT,
             "subs_lang": VALID_SUB_LANGUAGE,
             "selected_format": FORMATS.keys(),
+            "preset": PRESETS.keys(),
         }
 
         # Drop only the invalid items of these lists
@@ -498,6 +537,9 @@ class OptionsManager:
                 continue
 
             if key == "workers_number" and value < 1:
+                continue
+
+            if key == "video_format" and not value.strip():
                 continue
 
             valid_options[key] = value

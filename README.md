@@ -11,10 +11,10 @@ A cross platform front-end GUI of the popular [youtube-dl](https://github.com/yt
 
 ## Requirements
 * [Python 3](https://www.python.org/downloads)
-* [wxPython 4 Phoenix](https://wxpython.org/download.php)
+* [wxPython 4 Phoenix](https://wxpython.org/download.php) 4.2.0 or newer. The wheels of wxPython 4.1.x linked below only work with yt-dlg 1.8.6 or older
 * [PyPubSub](https://pypi.org/project/PyPubSub)
 * [FFmpeg](https://ffmpeg.org/download.html) (optional, to postprocess video files)
-  * yt-dlg looks for `ffmpeg` and `ffprobe` in the `ffmpeg_path` option of `settings.json`, the system `PATH` and its own data directory, in that order
+  * yt-dlg looks for `ffmpeg` and `ffprobe` in the location selected in Preferences -> Formats, the system `PATH` and its own data directory, in that order
   * If they are missing yt-dlg asks before downloading a static build from [yt-dlp/FFmpeg-Builds](https://github.com/yt-dlp/FFmpeg-Builds) (Windows x86/x64/arm64, Linux x64/arm64) or [Martin Riedl's build server](https://ffmpeg.martin-riedl.de) (macOS Intel/Apple Silicon)
   * It is not updated with the CLI Backend. Use `Install or update FFmpeg` in the settings menu
 
@@ -96,7 +96,7 @@ yt-dlg
 > **Note**
 > The default CLI Backend is `yt-dlp` you can change to `youtube-dl` CLI Backend in:
 >
->   Settings -> Options -> Extra and change/select `youtube-dl`
+>   Settings -> Preferences -> Advanced -> Program and select `youtube-dl`
 
 ## Debian 11
 Install the following packages and their dependences:
@@ -142,7 +142,7 @@ python3 -m pip install --upgrade pip setuptools wheel
 >   [wxPython-4.2.1a1-cp310-cp310-manylinux_2_28_x86_64.whl](https://github.com/oleksis/youtube-dl-gui/releases/download/v1.8.3/wxPython-4.2.1a1-cp310-cp310-manylinux_2_28_x86_64.whl)
 
 ```bash
-python3 -m pip install wxPython-4.1.1-cp39-cp39-linux_x86_64.whl
+python3 -m pip install wxPython-4.2.1a1-cp310-cp310-linux_x86_64.whl
 python3 -m pip install -r requirements/requirements.in
 python3 -m pip install --no-deps yt-dlg
 yt-dlg

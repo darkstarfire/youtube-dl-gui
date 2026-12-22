@@ -1,10 +1,50 @@
 """yt-dlg module responsible for parsing the options. """
 from __future__ import annotations
 
+import re
 from pathlib import Path
 from typing import Any
 
+from .presets import apply_preset
 from .utils import remove_shortcuts
+
+OUTPUT_TEMPLATES = {
+    "0": "%(id)s.%(ext)s",
+    "1": "%(title)s.%(ext)s",
+    "2": "%(title)s-%(id)s.%(ext)s",
+    "4": "%(title)s-%(height)sp.%(ext)s",
+    "5": "%(title)s-%(id)s-%(height)sp.%(ext)s",
+}
+
+# Values for the preview of the filename
+SAMPLE_FIELDS = {
+    "id": "aB3dE5fG7h",
+    "title": "My video",
+    "ext": "mp4",
+    "uploader": "Channel",
+    "resolution": "1920x1080",
+    "width": "1920",
+    "height": "1080",
+    "autonumber": "00001",
+    "playlist": "My playlist",
+    "playlist_index": "1",
+}
+TEMPLATE_FIELD_RE = re.compile(r"%\((\w+)[^)]*\)[^a-zA-Z%]*[a-zA-Z]")
+
+
+def get_output_template(options: dict[str, Any]) -> str:
+    """Return the template of the filename for the selected format."""
+    template = OUTPUT_TEMPLATES.get(options["output_format"])
+    return options["output_template"] if template is None else template
+
+
+def preview_filename(options: dict[str, Any]) -> str:
+    """Return an example of the filename, without the folder."""
+    name = TEMPLATE_FIELD_RE.sub(
+        lambda match: SAMPLE_FIELDS.get(match[1], match[1]),
+        get_output_template(options),
+    )
+    return name.replace(" ", "_") if options["restrict_filenames"] else name
 
 
 class OptionHolder:
@@ -128,6 +168,7 @@ class OptionsParser:
         # and change some of the options values like 'save_path' etc..
         options_dict = options_dictionary.copy()
 
+        apply_preset(options_dict)
         self._build_savepath(options_dict)
         self._build_videoformat(options_dict)
         self._build_filesizes(options_dict)
@@ -234,19 +275,7 @@ class OptionsParser:
         assert isinstance(options_dict["output_format"], str)
 
         save_path: str = remove_shortcuts(options_dict["save_path"])
-
-        if options_dict["output_format"] == "0":
-            template: str = "%(id)s.%(ext)s"
-        elif options_dict["output_format"] == "1":
-            template = "%(title)s.%(ext)s"
-        elif options_dict["output_format"] == "2":
-            template = "%(title)s-%(id)s.%(ext)s"
-        elif options_dict["output_format"] == "4":
-            template = "%(title)s-%(height)sp.%(ext)s"
-        elif options_dict["output_format"] == "5":
-            template = "%(title)s-%(id)s-%(height)sp.%(ext)s"
-        else:
-            template = options_dict["output_template"]
+        template = get_output_template(options_dict)
 
         options_dict["save_path"] = str(Path(save_path) / Path(template))
 

@@ -1,22 +1,16 @@
 """yt-dlg module to update youtube-dl binary and install FFmpeg.
 
-Attributes:
-    UPDATE_PUB_TOPIC (str): wxPublisher subscription topic of the
-        UpdateThread thread.
+This module does not depend on wx, the threads emit the events of the events module.
 
 """
 from __future__ import annotations
 
 import json
 import os
+import threading
 from pathlib import Path
-from threading import Event, Thread
+from threading import Thread
 from typing import TYPE_CHECKING, Any
-
-import wx
-
-# noinspection PyPep8Naming
-from pubsub import pub as Publisher
 
 from .binaries import (
     BinaryError,
@@ -28,10 +22,19 @@ from .binaries import (
     temporary_directory,
     verify_sha256,
 )
+from .events import (
+    Component,
+    EventSink,
+    RequirementsChecked,
+    UpdateFailed,
+    UpdateFinished,
+    UpdateProgress,
+    UpdateStarted,
+    UpdateSucceeded,
+    ignore_event,
+)
 from .ffmpegmanager import find_ffmpeg, install_ffmpeg
-from .utils import YOUTUBEDL_BIN, YTDLP_BIN, check_path
-
-UPDATE_PUB_TOPIC = "update"
+from .utils import YOUTUBEDL_BIN, YTDLP_BIN, check_path, get_backend_path
 
 if TYPE_CHECKING:
     from .optionsmanager import OptionsManager
@@ -54,9 +57,10 @@ class UpdateThread(Thread):
     Args:
         opt_manager (optionsmanager.OptionsManager): Options manager
 
-        quiet (bool): If True UpdateThread won't send the finish signal
-            back to the caller. Finish signal can be used to make sure that
-            the UpdateThread has been completed in an asynchronous way.
+        emit (EventSink): Receiver of the events.
+
+        quiet (bool): If True the UpdateFinished event won't be emitted. The
+            event can be used to know when to join the thread.
 
         daemon (bool): If Thread is daemonic
 
@@ -80,6 +84,7 @@ class UpdateThread(Thread):
     def __init__(
         self,
         opt_manager: OptionsManager,
+        emit: EventSink = ignore_event,
         quiet: bool = False,
         daemon: bool = False,
         update_backend: bool = True,
@@ -91,10 +96,11 @@ class UpdateThread(Thread):
         self.download_path: str = opt_manager.options.get("youtubedl_path", ".")
         self.cli_backend: str = opt_manager.options.get("cli_backend", YOUTUBEDL_BIN)
         self.quiet: bool = quiet
+        self._emit: EventSink = emit
         self.update_backend: bool = update_backend
         self.install_ffmpeg: bool = install_ffmpeg
         self.reinstall_ffmpeg: bool = reinstall_ffmpeg
-        self._cancelled = Event()
+        self._cancelled = threading.Event()
 
         if self.cli_backend == YTDLP_BIN:
             self.LATEST_YOUTUBE_DL = "https://github.com/yt-dlp/yt-dlp/releases/"
@@ -154,11 +160,11 @@ class UpdateThread(Thread):
 
             if percent != last_percent:
                 last_percent = percent
-                self._talk_to_gui("ffmpeg_download", str(percent))
+                self._emit(UpdateProgress(Component.FFMPEG, percent))
 
-        self._talk_to_gui("ffmpeg_download", "0")
+        self._emit(UpdateStarted(Component.FFMPEG))
         install_ffmpeg(progress=progress, cancelled=self._cancelled.is_set)
-        self._talk_to_gui("ffmpeg_correct")
+        self._emit(UpdateSucceeded(Component.FFMPEG))
 
     def _is_ffmpeg_missing(self) -> bool:
         return find_ffmpeg(self.opt_manager.options.get("ffmpeg_path", "")) is None
@@ -169,14 +175,14 @@ class UpdateThread(Thread):
         success = True
 
         if self.update_backend:
-            self._talk_to_gui("download")
+            self._emit(UpdateStarted(Component.BACKEND))
 
             try:
                 self._update_backend()
-                self._talk_to_gui("correct")
+                self._emit(UpdateSucceeded(Component.BACKEND))
             except errors as error:
                 success = False
-                self._talk_to_gui("error", str(error))
+                self._emit(UpdateFailed(Component.BACKEND, str(error)))
 
         # A working FFmpeg is replaced only if the user asks for it
         if success and (
@@ -185,34 +191,28 @@ class UpdateThread(Thread):
             try:
                 self._install_ffmpeg()
             except errors as error:
-                self._talk_to_gui("ffmpeg_error", str(error))
+                self._emit(UpdateFailed(Component.FFMPEG, str(error)))
 
         if not self.quiet:
-            self._talk_to_gui("finish")
+            self._emit(UpdateFinished())
 
-    @staticmethod
-    def _talk_to_gui(signal: str, data: str | None = None) -> None:
-        """Communicate with the GUI using wxCallAfter and wxPublisher.
 
-        Args:
-            signal (str): Unique signal string that informs the GUI for the
-                update process.
+def check_requirements(options: dict[str, Any]) -> RequirementsChecked:
+    """Look for the third party binaries. It can take some seconds."""
+    return RequirementsChecked(
+        has_backend=get_backend_path(options).is_file(),
+        ffmpeg=find_ffmpeg(options.get("ffmpeg_path", "")),
+    )
 
-            data (str): Can be any string data to pass along with the
-                given signal. Default is None.
 
-        Note:
-            UpdateThread supports 7 signals.
-                1) download: The update process started
-                2) correct: The update process completed successfully
-                3) error: An error occured while downloading youtube-dl binary
-                4) finish: The update thread is ready to join
-                5) ffmpeg_download: Downloading FFmpeg, data is the percent
-                6) ffmpeg_correct: FFmpeg was installed successfully
-                7) ffmpeg_error: An error occured while installing FFmpeg
+class RequirementsThread(Thread):
+    """Check the requirements without blocking the caller."""
 
-        """
-        if wx.GetApp() is not None:
-            wx.CallAfter(
-                Publisher.sendMessage, UPDATE_PUB_TOPIC, signal=signal, data=data
-            )
+    def __init__(self, options: dict[str, Any], emit: EventSink):
+        super().__init__(name="Requirements", daemon=True)
+        self._options = dict(options)
+        self._emit = emit
+        self.start()
+
+    def run(self) -> None:
+        self._emit(check_requirements(self._options))

@@ -1,0 +1,104 @@
+"""yt-dlg module that converts the state of the downloads to text for the user."""
+from __future__ import annotations
+
+from typing import Callable
+
+import wx
+
+from .models import DownloadItem, DownloadResult, DownloadState
+from .presets import CUSTOM
+
+_: Callable[[str], str] = wx.GetTranslation
+
+
+def get_state_label(state: DownloadState) -> str:
+    # The language can change so the text can't be a constant
+    return {
+        DownloadState.QUEUED: _("Queued"),
+        DownloadState.PREPARING: _("Preparing"),
+        DownloadState.DOWNLOADING: _("Downloading"),
+        DownloadState.PROCESSING: _("Processing"),
+        DownloadState.PAUSED: _("Paused"),
+        DownloadState.COMPLETED: _("Completed"),
+        DownloadState.FAILED: _("Error"),
+        DownloadState.CANCELLED: _("Cancelled"),
+    }[state]
+
+
+def get_status(item: DownloadItem) -> str:
+    """Return the text for the status column."""
+    result = {
+        DownloadResult.WARNING: _("Completed with warnings"),
+        DownloadResult.ALREADY_DOWNLOADED: _("Already downloaded"),
+        DownloadResult.FILESIZE_ABORT: _("Filesize out of limits"),
+    }.get(item.result)
+    label = result if result and item.state.is_finished else get_state_label(item.state)
+
+    if item.state is DownloadState.FAILED:
+        label = f"\u2715 {label}"
+    elif item.state is DownloadState.COMPLETED:
+        symbol = "!" if item.result is DownloadResult.WARNING else "\u2713"
+        label = f"{symbol} {label}"
+
+    return label
+
+
+def get_title(item: DownloadItem) -> str:
+    if item.playlist_index:
+        return f"({item.playlist_index}/{item.playlist_size}) {item.title}"
+
+    return item.title
+
+
+def get_speed(item: DownloadItem) -> str:
+    if item.speed is None:
+        return ""
+
+    speed = item.speed / 1024
+    for unit in ("KiB", "MiB"):
+        if speed < 1024:
+            return f"{speed:.1f} {unit}/s"
+        speed /= 1024
+
+    return f"{speed:.1f} GiB/s"
+
+
+def get_eta(item: DownloadItem) -> str:
+    if item.eta is None:
+        return ""
+
+    minutes, seconds = divmod(item.eta, 60)
+    hours, minutes = divmod(minutes, 60)
+
+    return (
+        f"{hours}:{minutes:02}:{seconds:02}" if hours else f"{minutes:02}:{seconds:02}"
+    )
+
+
+def get_summary(items: list[DownloadItem]) -> str:
+    """Return the number of downloads in each state."""
+    if not items:
+        return _("The queue is empty")
+
+    states = [item.state for item in items]
+    active = sum(state.is_active for state in states)
+    parts = [f"{_('Active')}: {active}"] if active else []
+
+    parts.extend(
+        f"{get_state_label(state)}: {states.count(state)}"
+        for state in DownloadState
+        if not state.is_active and state in states
+    )
+
+    return "  \u00b7  ".join(parts)
+
+
+def get_preset_labels() -> dict[str, str]:
+    return {
+        "best": _("Best quality"),
+        "1080p": _("Up to 1080p"),
+        "720p": _("Up to 720p"),
+        "mp3": _("MP3 audio"),
+        "audio": _("Original audio"),
+        CUSTOM: _("Custom"),
+    }

@@ -12,6 +12,7 @@ PATH = Path(__file__).parent
 sys.path.insert(0, str(PATH.parent))
 
 from youtube_dl_gui import downloaders
+from youtube_dl_gui.models import DownloadResult, DownloadState
 
 YOUTUBEDL_OUTPUT_VIDEO = PATH.joinpath(
     "fixtures/extract_data_video_output.txt"
@@ -918,23 +919,23 @@ class TestYoutubeDLDownloader(unittest.TestCase):
     def run_script(self, script: str) -> int:
         return self.create_downloader().download("url", ["-c", script])
 
-    def assert_last_data(self, status: str, error_message: str):
-        self.assertEqual(self.data[-1]["status"], status)
-        self.assertEqual(self.data[-1]["error_message"], error_message)
+    def assert_last_data(self, state: DownloadState, error_message: str):
+        self.assertIs(self.data[-1].state, state)
+        self.assertEqual(self.data[-1].error_message, error_message)
 
     def test_success(self):
         code = self.run_script("print('[download] Destination: a.mp4')")
 
         self.assertEqual(code, downloaders.YoutubeDLDownloader.OK)
-        self.assertEqual(self.data[0]["filename"], "a")
-        self.assert_last_data("Finished", "")
+        self.assertEqual(self.data[0].filename, "a")
+        self.assert_last_data(DownloadState.COMPLETED, "")
 
     def test_missing_binary(self):
         downloader = self.create_downloader(str(PATH / "missing" / "yt-dlp"))
 
         self.assertEqual(downloader.download("url"), downloader.ERROR)
-        self.assertEqual(self.data[-1]["status"], "Error")
-        self.assertIn("Failed to start CLI Backend", self.data[-1]["error_message"])
+        self.assertIs(self.data[-1].state, DownloadState.FAILED)
+        self.assertIn("Failed to start CLI Backend", self.data[-1].error_message)
 
     def test_missing_binary_after_success(self):
         """The result of the previous process must not be reused."""
@@ -952,7 +953,7 @@ class TestYoutubeDLDownloader(unittest.TestCase):
                 "\\nERROR: other')"
             )
             self.assertEqual(code, downloaders.YoutubeDLDownloader.ERROR)
-            self.assert_last_data("Error", "[x] 1: Private video")
+            self.assert_last_data(DownloadState.FAILED, "[x] 1: Private video")
         self.assertIn("ERROR: [x] 1: Private video", self.log)
 
     def test_error_message_command_line(self):
@@ -960,29 +961,32 @@ class TestYoutubeDLDownloader(unittest.TestCase):
             "import sys; print('Usage: yt-dlp\\n\\nyt-dlp: error: no such option: --x',"
             " file=sys.stderr); sys.exit(2)"
         )
-        self.assert_last_data("Error", "no such option: --x")
+        self.assert_last_data(DownloadState.FAILED, "no such option: --x")
 
     def test_error_message_after_ffmpeg_banner(self):
         self.run_script(
             "import sys; sys.exit('ffmpeg version 6\\n  built with gcc\\nERROR: failed')"
         )
-        self.assert_last_data("Error", "failed")
+        self.assert_last_data(DownloadState.FAILED, "failed")
         self.assertNotIn("  built with gcc", self.log)
 
     def test_failure_without_message(self):
         self.run_script("import sys; sys.exit(3)")
-        self.assert_last_data("Error", "Child process exited with non-zero code: 3")
+        self.assert_last_data(
+            DownloadState.FAILED, "Child process exited with non-zero code: 3"
+        )
 
     def test_message_belongs_to_one_download(self):
         downloader = self.create_downloader()
         downloader.download("url", ["-c", "import sys; sys.exit('ERROR: bad')"])
         self.assertEqual(downloader.download("url", ["-c", ""]), downloader.OK)
-        self.assert_last_data("Finished", "")
+        self.assert_last_data(DownloadState.COMPLETED, "")
 
     def test_warning(self):
         code = self.run_script("import sys; print('WARNING: hmm', file=sys.stderr)")
         self.assertEqual(code, downloaders.YoutubeDLDownloader.WARNING)
-        self.assert_last_data("Warning", "hmm")
+        self.assert_last_data(DownloadState.COMPLETED, "hmm")
+        self.assertIs(self.data[-1].result, DownloadResult.WARNING)
 
     def test_failure_is_not_hidden_by_already_downloaded(self):
         code = self.run_script(
@@ -1006,7 +1010,7 @@ class TestYoutubeDLDownloader(unittest.TestCase):
             "b'[download] Destination: \\x81\\xff.mp4\\n[Merger] x\\n')"
         )
         self.assertEqual(code, downloaders.YoutubeDLDownloader.OK)
-        self.assertEqual(self.data[1]["status"], "Post Processing")
+        self.assertIs(self.data[1].state, DownloadState.PROCESSING)
 
     def test_stop(self):
         started = threading.Event()
@@ -1028,7 +1032,27 @@ class TestYoutubeDLDownloader(unittest.TestCase):
 
         self.assertFalse(thread.is_alive())
         self.assertLess(time.monotonic() - start, 15)
-        self.assert_last_data("Stopped", "")
+        self.assert_last_data(DownloadState.CANCELLED, "")
+
+    def test_stop_before_the_process_exists(self):
+        downloader = self.create_downloader()
+        downloader.stop()
+        with mock.patch.object(downloader, "_create_process") as mock_create:
+            self.assertEqual(downloader.download("url"), downloader.STOPPED)
+        mock_create.assert_not_called()
+        self.assert_last_data(DownloadState.CANCELLED, "")
+
+        # The next download is not affected
+        self.assertEqual(downloader.download("url", ["-c", ""]), downloader.OK)
+
+    def test_filesize_abort(self):
+        code = self.run_script(
+            "print('[download] File is larger than max-filesize"
+            " (9 bytes > 1 bytes). Aborting.')"
+        )
+        self.assertEqual(code, downloaders.YoutubeDLDownloader.FILESIZE_ABORT)
+        self.assert_last_data(DownloadState.FAILED, "")
+        self.assertIs(self.data[-1].result, DownloadResult.FILESIZE_ABORT)
 
     def test_stop_kills_process_tree_on_windows(self):
         downloader = self.create_downloader()

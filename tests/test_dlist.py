@@ -8,7 +8,7 @@ from unittest import mock
 PATH = os.path.realpath(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(os.path.dirname(PATH)))
 
-from youtube_dl_gui.downloadmanager import DownloadList, synchronized
+from youtube_dl_gui.models import DownloadList, DownloadState, synchronized
 
 
 class TestInit(unittest.TestCase):
@@ -53,9 +53,9 @@ class TestRemove(unittest.TestCase):
 
     def setUp(self):
         self.mocks = [
-            mock.Mock(object_id=0),
-            mock.Mock(object_id=1),
-            mock.Mock(object_id=2),
+            mock.Mock(object_id=0, state=DownloadState.QUEUED),
+            mock.Mock(object_id=1, state=DownloadState.QUEUED),
+            mock.Mock(object_id=2, state=DownloadState.QUEUED),
         ]
         self.dlist = DownloadList(self.mocks)  # type: ignore
 
@@ -69,7 +69,7 @@ class TestRemove(unittest.TestCase):
         self.assertRaises(KeyError, self.dlist.remove, 3)
 
     def test_remove_active(self):
-        self.mocks[1].stage = "Active"
+        self.mocks[1].state = DownloadState.DOWNLOADING
 
         self.assertFalse(self.dlist.remove(1))
         self.assertEqual(self.dlist._items_list, [0, 1, 2])
@@ -86,22 +86,25 @@ class TestFetchNext(unittest.TestCase):
     def test_fetch_next(self):
         items_count = 3
 
-        mocks = [mock.Mock(object_id=i, stage="Queued") for i in range(items_count)]
+        mocks = [
+            mock.Mock(object_id=i, state=DownloadState.QUEUED)
+            for i in range(items_count)
+        ]
 
         dlist = DownloadList(mocks)  # type: ignore
 
         for i in range(items_count):
             self.assertEqual(dlist.fetch_next(), mocks[i])
-            mocks[i].stage = "Active"
+            mocks[i].state = DownloadState.DOWNLOADING
 
         self.assertIsNone(dlist.fetch_next())
 
         for i in range(items_count):
-            mocks[i].stage = "Completed"
+            mocks[i].state = DownloadState.COMPLETED
 
         self.assertIsNone(dlist.fetch_next())
 
-        mocks[1].stage = "Queued"  # Re-queue item
+        mocks[1].state = DownloadState.QUEUED  # Re-queue item
         self.assertEqual(dlist.fetch_next(), mocks[1])
 
     def test_fetch_next_empty_list(self):
@@ -114,7 +117,7 @@ class TestMoveUp(unittest.TestCase):
     """Test case for the DownloadList move_up method."""
 
     def setUp(self):
-        mocks = [mock.Mock(object_id=i, stage="Queued") for i in range(3)]
+        mocks = [mock.Mock(object_id=i, state=DownloadState.QUEUED) for i in range(3)]
         self.dlist = DownloadList(mocks)  # type: ignore
 
     def test_move_up(self):
@@ -134,7 +137,7 @@ class TestMoveDown(unittest.TestCase):
     """Test case for the DownloadList move_down method."""
 
     def setUp(self):
-        mocks = [mock.Mock(object_id=i, stage="Queued") for i in range(3)]
+        mocks = [mock.Mock(object_id=i, state=DownloadState.QUEUED) for i in range(3)]
         self.dlist = DownloadList(mocks)  # type: ignore
 
     def test_move_down(self):
@@ -222,18 +225,28 @@ class TestClear(unittest.TestCase):
 
 class TestChangeStage(unittest.TestCase):
 
-    """Test case for the DownloadList change_stage method."""
+    """Test case for the DownloadList change_state method."""
 
     def setUp(self):
-        self.mocks = [mock.Mock(object_id=i, stage="Queued") for i in range(3)]
+        self.mocks = [
+            mock.Mock(object_id=i, state=DownloadState.QUEUED) for i in range(3)
+        ]
         self.dlist = DownloadList(self.mocks)  # type: ignore
 
-    def test_change_stage(self):
-        self.dlist.change_stage(0, "Active")
-        self.assertEqual(self.mocks[0].stage, "Active")
+    def test_change_state(self):
+        self.assertTrue(self.dlist.change_state(0, DownloadState.PAUSED))
+        self.assertIs(self.mocks[0].state, DownloadState.PAUSED)
 
-    def test_change_stage_id_not_exist(self):
-        self.assertRaises(KeyError, self.dlist.change_stage, 3, "Active")
+    def test_change_state_only_from_the_given_ones(self):
+        """The item may have changed in another thread."""
+        self.mocks[0].state = DownloadState.PAUSED
+        self.assertFalse(
+            self.dlist.change_state(0, DownloadState.PREPARING, DownloadState.QUEUED)
+        )
+        self.assertIs(self.mocks[0].state, DownloadState.PAUSED)
+
+    def test_change_state_id_not_exist(self):
+        self.assertRaises(KeyError, self.dlist.change_state, 3, DownloadState.PAUSED)
 
 
 class TestIndex(unittest.TestCase):

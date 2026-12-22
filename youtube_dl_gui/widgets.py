@@ -14,9 +14,8 @@ from .darktheme import DARK_BACKGROUND_COLOUR, DARK_FOREGROUND_COLOUR, dark_mode
 from .utils import IS_WINDOWS
 
 if TYPE_CHECKING:
-    from .downloadmanager import DownloadItem
     from .mainframe import MainFrame
-    from .optionsframe import OptionsFrame
+    from .models import DownloadItem
 
 _: Callable[[str], str] = wx.GetTranslation
 
@@ -695,14 +694,14 @@ class ShutdownDialog(wx.Dialog):
 
         message_sizer = wx.BoxSizer(wx.HORIZONTAL)
         message_sizer.Add(info_icon)
-        message_sizer.AddSpacer((10, 10))
+        message_sizer.AddSpacer(10)
         message_sizer.Add(msg_text, flag=wx.EXPAND)
 
         vertical_sizer.Add(message_sizer, 1, wx.ALL, border=10)
 
         buttons_sizer = wx.BoxSizer(wx.HORIZONTAL)
         buttons_sizer.Add(ok_button)
-        buttons_sizer.AddSpacer((5, -1))
+        buttons_sizer.AddSpacer(5)
         buttons_sizer.Add(cancel_button)
 
         vertical_sizer.Add(buttons_sizer, flag=wx.ALIGN_RIGHT | wx.ALL, border=10)
@@ -710,7 +709,7 @@ class ShutdownDialog(wx.Dialog):
         panel.SetSizer(vertical_sizer)
 
         width, height = panel.GetBestSize()
-        self.SetSize((width * 1.3, height * 1.3))
+        self.SetSize((int(width * 1.3), int(height * 1.3)))
 
         self.Center()
 
@@ -749,7 +748,7 @@ class LogGUI(wx.Frame):
 
     FRAME_SIZE: tuple[int, int] = (750, 200)
 
-    def __init__(self, parent: MainFrame | OptionsFrame | None = None):
+    def __init__(self, parent: MainFrame | None = None):
         super().__init__(parent, title=_("Log Viewer"), size=self.FRAME_SIZE)
         self.parent = parent
         self.app_icon: wx.Icon | None = self.parent.app_icon

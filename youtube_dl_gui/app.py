@@ -11,16 +11,16 @@ Example:
 from __future__ import annotations
 
 import sys
-from pathlib import Path
 from typing import Any, Callable
 
 import wx
 
+from .darktheme import enable_native_dark_mode
 from .info import __appname__, __packagename__
 from .logmanager import LogManager
 from .mainframe import MainFrame
 from .optionsmanager import OptionsManager
-from .utils import get_backend_path, get_config_path, get_locale_file
+from .utils import get_config_path, get_locale_file
 from .version import __version__
 
 _: Callable[[str], str] = wx.GetTranslation
@@ -59,6 +59,9 @@ class BaseApp(wx.App):
     def OnInit(self) -> bool:
         super().OnInit()
         sys.displayhook = _displayHook
+
+        if opt_manager.options["dark_mode"]:
+            enable_native_dark_mode(self)
 
         self.appName: str = __appname__
         self.locale: wx.Locale | None = None
@@ -136,18 +139,8 @@ def main() -> int:
         print(f"{__appname__} {__version__}")
         return _error
 
-    backend_path: Path = get_backend_path(opt_manager.options)
-
     frame.Show()
-
-    if opt_manager.options.get("disable_update", False) and not backend_path.exists():
-        wx.MessageBox(
-            _("Failed to locate CLI Backend and updates are disabled"),
-            _("Error"),
-            wx.OK | wx.ICON_ERROR,
-        )
-        _error = 1
-        frame.close()
+    frame.controller.check_requirements()
 
     app.MainLoop()
 

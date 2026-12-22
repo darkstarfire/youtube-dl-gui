@@ -28,20 +28,11 @@ class TestUpdateThread(TempDirTestCase):
         self.backend = self.path / YTDLP_BIN
         self.options = {"youtubedl_path": str(self.path), "cli_backend": YTDLP_BIN}
         self.responses = {}
-        self.signals = []
+        self.events = []
 
-        for target, name, value in (
-            (binaries, "urlopen", self.urlopen),
-            (
-                UpdateThread,
-                "_talk_to_gui",
-                lambda _self, signal, data=None: self.signals.append(signal),
-            ),
-        ):
-            patcher = mock.patch.object(target, name, value)
-            patcher.start()
-            self.addCleanup(patcher.stop)
-
+        patcher = mock.patch.object(binaries, "urlopen", self.urlopen)
+        patcher.start()
+        self.addCleanup(patcher.stop)
         patcher = mock.patch.object(updatemanager, "install_ffmpeg")
         self.mock_install = patcher.start()
         self.addCleanup(patcher.stop)
@@ -73,10 +64,27 @@ class TestUpdateThread(TempDirTestCase):
         }
 
     def update(self, **kwargs) -> UpdateThread:
-        thread = UpdateThread(mock.Mock(options=self.options), **kwargs)
+        thread = UpdateThread(
+            mock.Mock(options=self.options), self.events.append, **kwargs
+        )
         thread.join(20)
         self.assertFalse(thread.is_alive())
         return thread
+
+    def get_signals(self) -> list:
+        """Return the names of the events with their component."""
+        return [
+            " ".join(
+                filter(
+                    None,
+                    (
+                        type(event).__name__,
+                        getattr(getattr(event, "component", None), "value", ""),
+                    ),
+                )
+            )
+            for event in self.events
+        ]
 
     @mock.patch("youtube_dl_gui.downloadmanager.UpdateThread", autospec=True)
     def test_init_check_sig(self, mock_update):
@@ -89,12 +97,15 @@ class TestUpdateThread(TempDirTestCase):
 
         self.assertEqual(thread.name, "UpdateManager")
         self.assertEqual(self.backend.read_bytes(), self.NEW)
-        self.assertEqual(self.signals, ["download", "correct", "finish"])
+        self.assertEqual(
+            self.get_signals(),
+            ["UpdateStarted backend", "UpdateSucceeded backend", "UpdateFinished"],
+        )
 
     def test_quiet(self):
         self.publish()
         self.update(quiet=True)
-        self.assertNotIn("finish", self.signals)
+        self.assertNotIn("UpdateFinished", self.get_signals())
 
     def test_checksums_file(self):
         """youtube-dl releases don't have the digest of the assets."""
@@ -123,7 +134,10 @@ class TestUpdateThread(TempDirTestCase):
         self.update()
 
         self.assertEqual(self.backend.read_bytes(), b"old")
-        self.assertEqual(self.signals, ["download", "error", "finish"] * 2)
+        self.assertEqual(
+            self.get_signals(),
+            ["UpdateStarted backend", "UpdateFailed backend", "UpdateFinished"] * 2,
+        )
         self.mock_install.assert_not_called()
 
     def test_update_does_not_download_a_working_ffmpeg(self):
@@ -139,8 +153,14 @@ class TestUpdateThread(TempDirTestCase):
         self.update(install_ffmpeg=True)
         self.mock_install.assert_called_once()
         self.assertEqual(
-            self.signals,
-            ["download", "correct", "ffmpeg_download", "ffmpeg_correct", "finish"],
+            self.get_signals(),
+            [
+                "UpdateStarted backend",
+                "UpdateSucceeded backend",
+                "UpdateStarted ffmpeg",
+                "UpdateSucceeded ffmpeg",
+                "UpdateFinished",
+            ],
         )
 
     def test_missing_ffmpeg_needs_confirmation(self):
@@ -159,7 +179,18 @@ class TestUpdateThread(TempDirTestCase):
     def test_ffmpeg_error(self):
         self.mock_install.side_effect = binaries.ChecksumError("bad")
         self.update(update_backend=False, reinstall_ffmpeg=True)
-        self.assertEqual(self.signals, ["ffmpeg_download", "ffmpeg_error", "finish"])
+        self.assertEqual(
+            self.get_signals(),
+            ["UpdateStarted ffmpeg", "UpdateFailed ffmpeg", "UpdateFinished"],
+        )
+
+    def test_check_requirements(self):
+        self.mock_find.return_value = None
+        result = updatemanager.check_requirements(self.options)
+        self.assertEqual((result.has_backend, result.ffmpeg), (False, None))
+
+        self.backend.write_bytes(b"backend")
+        self.assertTrue(updatemanager.check_requirements(self.options).has_backend)
 
 
 def main():

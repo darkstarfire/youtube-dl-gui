@@ -1,333 +1,157 @@
-"""yt-dlg module responsible for the options window. """
+"""yt-dlg module responsible for the preferences dialog. """
 from __future__ import annotations
 
 import os
-from typing import TYPE_CHECKING, Callable, cast
+from typing import TYPE_CHECKING, Any, Callable
 
 import wx
 import wx.adv
 
 from .darktheme import dark_mode
+from .events import RequirementsChecked
+from .ffmpegmanager import FFMPEG_BIN, get_install_size
 from .flagart import catalog
-from .formats import AUDIO_FORMATS, OUTPUT_FORMATS, VIDEO_FORMATS
-from .info import __appname__
-from .utils import IS_WINDOWS, YOUTUBEDL_BIN, YTDLP_BIN, get_key
-from .widgets import LogGUI
+from .formats import AUDIO_FORMATS, OUTPUT_FORMATS
+from .labels import get_preset_labels
+from .panels import EXTRA, LARGE, MEDIUM, SMALL
+from .parsers import preview_filename
+from .utils import IS_WINDOWS, YOUTUBEDL_BIN, YTDLP_BIN, open_file
+from .widgets import MessageDialog
 
 if TYPE_CHECKING:
-    from .mainframe import MainFrame
+    from .logmanager import LogManager
+    from .optionsmanager import OptionsManager
 
 _: Callable[[str], str] = wx.GetTranslation
-# REFACTOR Move all formats, etc to formats.py
+
+Options = dict  # Name of the option -> value
 
 
-class OptionsFrame(wx.Frame):
-    """yt-dlg options frame class.
+class Page(wx.ScrolledWindow):
+    """Category of options.
 
-    Args:
-        parent (MainFrame): Parent class.
+    The controls are only connected to the options by load() and save(), so
+    nothing changes until the user accepts the dialog.
 
-    """
-
-    FRAMES_MIN_SIZE: tuple[int, int] = (500, 520)
-
-    def __init__(self, parent: MainFrame, darkmode: bool = False):
-        wx.Frame.__init__(
-            self,
-            parent,
-            title=_("Options"),
-            size=parent.opt_manager.options["opts_win_size"],
-        )
-        self.parent = parent
-        self.opt_manager = self.parent.opt_manager
-        self.log_manager = self.parent.log_manager
-        self.app_icon: wx.Icon | None = self.parent.app_icon
-
-        if self.app_icon:
-            self.SetIcon(self.app_icon)
-
-        self.__dark_mode: bool = darkmode
-        self._was_shown: bool = False
-
-        # Create options frame basic components
-        self.panel = wx.Panel(self)
-
-        self.notebook = wx.Notebook(self.panel)
-        self.separator_line = wx.StaticLine(self.panel)
-        self.reset_button = wx.Button(self.panel, label=_("Reset"))
-        self.close_button = wx.Button(self.panel, label=_("Close"))
-
-        # Create tabs
-        tab_args: tuple[OptionsFrame, wx.Notebook] = (self, self.notebook)
-
-        self.tabs: tuple[
-            tuple[GeneralTab, str],
-            tuple[FormatsTab, str],
-            tuple[DownloadsTab, str],
-            tuple[AdvancedTab, str],
-            tuple[ExtraTab, str],
-        ] = (
-            (GeneralTab(*tab_args), _("General")),
-            (FormatsTab(*tab_args), _("Formats")),
-            (DownloadsTab(*tab_args), _("Downloads")),
-            (AdvancedTab(*tab_args), _("Advanced")),
-            (ExtraTab(*tab_args), _("Extra")),
-        )
-
-        # Add tabs on notebook
-        for tab, label in self.tabs:
-            self.notebook.AddPage(tab, label)
-
-        # Bind events
-        self.Bind(wx.EVT_BUTTON, self._on_reset, self.reset_button)
-        self.Bind(wx.EVT_BUTTON, self._on_close, self.close_button)
-        self.Bind(wx.EVT_CLOSE, self._on_close)
-
-        self.SetMinSize(self.FRAMES_MIN_SIZE)
-
-        self._set_layout()
-        # Set Dar Theme for Notebook
-        dark_mode(self.notebook, self.__dark_mode)
-        self.load_all_options()
-
-    def _set_layout(self) -> None:
-        main_sizer = wx.BoxSizer(wx.VERTICAL)
-
-        main_sizer.Add(self.notebook, 1, wx.EXPAND | wx.ALL, border=5)
-        main_sizer.Add(self.separator_line, 0, wx.EXPAND)
-
-        buttons_sizer = wx.BoxSizer(wx.HORIZONTAL)
-        buttons_sizer.Add(self.reset_button)
-        buttons_sizer.AddSpacer(5)
-        buttons_sizer.Add(self.close_button)
-
-        main_sizer.Add(buttons_sizer, flag=wx.ALIGN_RIGHT | wx.ALL, border=5)
-
-        self.panel.SetSizer(main_sizer)
-
-        self.panel.Layout()
-
-    # noinspection PyProtectedMember,PyUnusedLocal
-    def _on_close(self, event) -> None:
-        """Event handler for wx.EVT_CLOSE event."""
-        self.save_all_options()
-        # REFACTOR Parent create specific callback
-        self.parent._update_videoformat_combobox()
-        self.Hide()
-
-    # noinspection PyUnusedLocal
-    def _on_reset(self, event) -> None:
-        """Event handler for the reset button wx.EVT_BUTTON event."""
-        self.reset()
-        self.parent.reset()
-
-    def reset(self) -> None:
-        """Reset the default options."""
-        self.opt_manager.load_default()
-        self.load_all_options()
-
-    def load_all_options(self) -> None:
-        """Load all the options on each tab."""
-        for tab, _label in self.tabs:
-            cast("TabPanel", tab).load_options()
-
-    def save_all_options(self) -> None:
-        """Save all the options from all the tabs back to the OptionsManager."""
-        for tab, _label in self.tabs:
-            cast("TabPanel", tab).save_options()
-
-    def Show(self, *args, **kwargs) -> None:
-        """Shows options frame centered"""
-        # CenterOnParent can't go to main frame's __init__ as main frame may change
-        # own position and options frame won't be centered on main frame anymore.
-        if not self._was_shown:
-            self._was_shown = True
-            self.CenterOnParent()
-        return wx.Frame.Show(self, *args, **kwargs)
-
-    def is_dark(self) -> bool:
-        return self.__dark_mode
-
-
-class TabPanel(wx.Panel):
-    """Main tab class from which each tab inherits.
-
-    Args:
-        parent (OptionsFrame): The parent of all tabs.
-
-        notebook (wx.Notebook): The container for each tab.
-
-    Notes:
-        In order to use a different size you must overwrite the below *_SIZE
-        attributes on the corresponding child object.
+    Attributes:
+        options: Names of the options of this page, used to reset them.
 
     """
 
-    CHECKBOX_SIZE: tuple[int, int] = wx.DefaultSize
-    if IS_WINDOWS:
-        # Make checkboxes look the same on Windows
-        CHECKBOX_SIZE = (-1, 20)
+    def __init__(self, parent: wx.Window):
+        super().__init__(parent)
+        self.options: list[str] = []
+        self._loaders: list[Callable[[Options], None]] = []
+        self._savers: list[Callable[[Options], None]] = []
 
-    BUTTONS_SIZE: tuple[int, int] = wx.DefaultSize
-    TEXTCTRL_SIZE: tuple[int, int] = wx.DefaultSize
-    SPINCTRL_SIZE: tuple[int, int] = wx.DefaultSize
+        self._sizer = wx.BoxSizer(wx.VERTICAL)
+        border = wx.BoxSizer(wx.VERTICAL)
+        border.Add(self._sizer, 1, wx.EXPAND | wx.ALL, self.FromDIP(EXTRA))
+        self.SetSizer(border)
+        self.SetScrollRate(0, self.FromDIP(MEDIUM))
 
-    CHECKLISTBOX_SIZE: tuple[int, int] = (-1, 80)
-    LISTBOX_SIZE: tuple[int, int] = (-1, 80)
+    def load(self, options: Options) -> None:
+        for loader in self._loaders:
+            loader(options)
+        self.refresh()
 
-    def __init__(self, parent: OptionsFrame, notebook: wx.Notebook):
-        super().__init__(notebook)
-        # REFACTOR Maybe add methods to access those
-        # save_options(key, value)
-        # load_options(key)
-        self.opt_manager = parent.opt_manager
-        self.log_manager = parent.log_manager
-        self.app_icon = parent.app_icon
+    def save(self, options: Options) -> None:
+        for saver in self._savers:
+            saver(options)
 
-        self.reset_handler = parent.reset
+    def refresh(self) -> None:
+        """Update the controls that depend on the value of other controls."""
 
-    def load_options(self):
-        return NotImplemented
+    # Connection between the controls and the options
 
-    def save_options(self):
-        return NotImplemented
+    def bind_option(
+        self, option: str, get: Callable[[], Any], set_: Callable[[Any], None]
+    ) -> None:
+        self.options.append(option)
+        self._loaders.append(lambda options: set_(options[option]))
+        self._savers.append(lambda options: options.update({option: get()}))
 
-    # Shortcut methods below
+    # Controls
 
-    def crt_button(
-        self, label: str, event_handler: Callable | None = None
-    ) -> wx.Button:
-        button = wx.Button(self, label=label, size=self.BUTTONS_SIZE)
+    def add_section(self, label: str) -> None:
+        text = wx.StaticText(self, label=label)
+        text.SetFont(text.GetFont().Bold())
+        top = self.FromDIP(EXTRA) if self._sizer.GetItemCount() else 0
+        self._sizer.Add(text, 0, wx.TOP, top)
 
-        if event_handler:
-            button.Bind(wx.EVT_BUTTON, event_handler)
+    def add_note(self, label: str) -> wx.StaticText:
+        text = wx.StaticText(self, label=label, style=wx.ST_ELLIPSIZE_MIDDLE)
+        self._sizer.Add(text, 0, wx.EXPAND | wx.TOP, self.FromDIP(SMALL))
+        return text
 
+    def add_row(self, label: str, *controls: wx.Window) -> None:
+        """Add a label with its controls, the first control uses all the space."""
+        row = wx.BoxSizer(wx.HORIZONTAL)
+        text = wx.StaticText(self, label=label)
+        text.SetMinSize(self.FromDIP(wx.Size(150, -1)))
+        row.Add(text, 0, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, self.FromDIP(MEDIUM))
+
+        # The best size of a wx.Choice depends on its longest label
+        controls[0].SetMinSize(self.FromDIP(wx.Size(120, -1)))
+
+        for index, control in enumerate(controls):
+            if index:
+                row.AddSpacer(self.FromDIP(SMALL))
+            row.Add(control, 0 if index else 1, wx.ALIGN_CENTER_VERTICAL)
+
+        self._sizer.Add(row, 0, wx.EXPAND | wx.TOP, self.FromDIP(MEDIUM))
+
+    def add_buttons(self, *buttons: wx.Button) -> None:
+        row = wx.BoxSizer(wx.HORIZONTAL)
+        for button in buttons:
+            row.Add(button, 0, wx.RIGHT, self.FromDIP(SMALL))
+        self._sizer.Add(row, 0, wx.TOP, self.FromDIP(MEDIUM))
+
+    def create_button(self, label: str, handler: Callable[[], Any]) -> wx.Button:
+        button = wx.Button(
+            self, label=label, style=wx.BU_EXACTFIT if label == "..." else 0
+        )
+        button.Bind(wx.EVT_BUTTON, lambda _event: handler())
         return button
 
-    def crt_checkbox(
-        self, label: str, event_handler: Callable | None = None
-    ) -> wx.CheckBox:
-        checkbox = wx.CheckBox(self, label=label, size=self.CHECKBOX_SIZE)
+    def create_text(self, option: str, style: int = 0) -> wx.TextCtrl:
+        control = wx.TextCtrl(self, style=style)
+        self.bind_option(option, control.GetValue, control.SetValue)
+        return control
 
-        if event_handler:
-            checkbox.Bind(wx.EVT_CHECKBOX, event_handler)
+    def create_choice(self, option: str, choices: dict[str, str]) -> wx.Choice:
+        """Create a control for the choices, a dictionary of value -> label."""
+        values = list(choices)
+        control = wx.Choice(self, choices=list(choices.values()))
+        self.bind_option(
+            option,
+            lambda: values[control.GetSelection()],
+            lambda value: control.SetSelection(
+                values.index(value) if value in values else 0
+            ),
+        )
+        control.Bind(wx.EVT_CHOICE, lambda _event: self.refresh())
+        return control
 
-        return checkbox
+    def create_spin(self, option: str, minimum: int, maximum: int) -> wx.SpinCtrl:
+        control = wx.SpinCtrl(self, min=minimum, max=maximum)
+        self.bind_option(option, control.GetValue, control.SetValue)
+        return control
 
-    def crt_textctrl(self, style: int | None = None) -> wx.TextCtrl:
-        if style is not None:
-            return wx.TextCtrl(self, size=self.TEXTCTRL_SIZE, style=style)
-
-        return wx.TextCtrl(self, size=self.TEXTCTRL_SIZE)
-
-    def crt_combobox(
-        self, choices, size=(-1, -1), event_handler: Callable | None = None
-    ) -> wx.ComboBox:
-        combobox = wx.ComboBox(self, choices=choices, size=size, style=wx.CB_READONLY)
-
-        if event_handler:
-            combobox.Bind(wx.EVT_COMBOBOX, event_handler)
-
-        return combobox
-
-    def crt_bitmap_combobox(
-        self,
-        choices: list[tuple[str, str]],
-        size: tuple[int, int] = (-1, -1),
-        event_handler: Callable | None = None,
-    ) -> wx.adv.BitmapComboBox:
-        combobox = wx.adv.BitmapComboBox(self, size=size, style=wx.CB_READONLY)
-
-        for item in choices:
-            lang_code, lang_name = item
-            _lang, country = lang_code.split("_")
-
-            if country in catalog:
-                flag_bmp: wx.Bitmap = catalog[country].GetBitmap()
-            else:
-                flag_bmp = catalog["BLANK"].GetBitmap()
-
-            combobox.Append(lang_name, flag_bmp)
-
-        if event_handler:
-            combobox.Bind(wx.EVT_COMBOBOX, event_handler)
-
-        return combobox
-
-    def crt_spinctrl(
-        self,
-        spin_range: tuple[int, int] = (0, 9999),
-        size: tuple[int, int] | None = None,
-    ) -> wx.SpinCtrl:
-        if not size:
-            size = self.SPINCTRL_SIZE if IS_WINDOWS else (130, -1)
-        spinctrl = wx.SpinCtrl(self, size=size)
-        spinctrl.SetRange(*spin_range)
-
-        return spinctrl
-
-    def crt_statictext(self, label: str) -> wx.StaticText:
-        return wx.StaticText(self, wx.ID_ANY, label)
-
-    def crt_staticbox(self, label: str) -> wx.StaticBox:
-        return wx.StaticBox(self, wx.ID_ANY, label)
-
-    def crt_checklistbox(
-        self, choices: list[str] | None, style: int | None = None
-    ) -> wx.CheckListBox:
-        if style is not None:
-            return wx.CheckListBox(
-                self, choices=choices, style=style, size=self.CHECKLISTBOX_SIZE
-            )
-
-        return wx.CheckListBox(self, choices=choices, size=self.CHECKLISTBOX_SIZE)
-
-    def crt_listbox(
-        self, choices: list[str] | None, style: int | None = None
-    ) -> wx.ListBox:
-        if style is not None:
-            return wx.ListBox(
-                self, choices=choices, style=style, size=self.LISTBOX_SIZE
-            )
-
-        return wx.ListBox(self, choices=choices, size=self.LISTBOX_SIZE)
+    def add_check(self, option: str, label: str) -> wx.CheckBox:
+        control = wx.CheckBox(self, label=label)
+        control.Bind(wx.EVT_CHECKBOX, lambda _event: self.refresh())
+        self.bind_option(option, control.GetValue, control.SetValue)
+        self._sizer.Add(control, 0, wx.TOP, self.FromDIP(MEDIUM))
+        return control
 
 
-class GeneralTab(TabPanel):
-    OUTPUT_TEMPLATES: list[str] = [
-        "Id",
-        "Title",
-        "Ext",
-        "Uploader",
-        "Resolution",
-        "Autonumber",
-        "",
-        "View Count",
-        "Like Count",
-        "Dislike Count",
-        "Comment Count",
-        "Average Rating",
-        "Age Limit",
-        "Width",
-        "Height",
-        "Extractor",
-        "",
-        "Playlist",
-        "Playlist Index",
-    ]
-
-    BUTTONS_SIZE: tuple[int, int] = (35, -1)
-
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
-
-        _underscore: Callable = _
-
-        for key, value in OUTPUT_FORMATS.items():
-            OUTPUT_FORMATS[key] = _underscore(value)
+class GeneralPage(Page):
+    def __init__(self, parent: wx.Window):
+        super().__init__(parent)
 
         # Lang code = <ISO 639-1>_<ISO 3166-1 alpha-2>
-        self.LOCALE_NAMES: dict[str, str] = {
+        languages = {
             "sq_AL": _("Albanian"),
             "ar_SA": _("Arabic"),
             "es_CU": _("Cuba"),
@@ -347,347 +171,207 @@ class GeneralTab(TabPanel):
             "zh_TW": _("Traditional Chinese"),
         }
 
-        self.language_label = self.crt_statictext(_("Language"))
-        self.language_combobox = self.crt_bitmap_combobox(
-            list(self.LOCALE_NAMES.items()), event_handler=self._on_restart
-        )
-
-        self.filename_format_label = self.crt_statictext(_("Filename format"))
-        self.filename_format_combobox = self.crt_combobox(
-            list(OUTPUT_FORMATS.values()), event_handler=self._on_filename
-        )
-        self.filename_custom_format = self.crt_textctrl()
-        self.filename_custom_format_button = self.crt_button("...", self._on_format)
-
-        self.filename_opts_label = self.crt_statictext(_("Filename options"))
-        self.filename_ascii_checkbox = self.crt_checkbox(
-            _("Restrict filenames to ASCII")
-        )
-
-        self.more_opts_label = self.crt_statictext(_("More options"))
-        self.dark_mode_checkbox = self.crt_checkbox(
-            _("Dark theme"), event_handler=self._on_restart
-        )
-        self.confirm_exit_checkbox = self.crt_checkbox(_("Confirm on exit"))
-        self.confirm_deletion_checkbox = self.crt_checkbox(_("Confirm item deletion"))
-        self.show_completion_popup_checkbox = self.crt_checkbox(
-            _("Inform me on download completion")
-        )
-
-        self.shutdown_checkbox = self.crt_checkbox(
-            _("Shutdown on download completion"), event_handler=self._on_shutdown
-        )
-        self.sudo_textctrl = self.crt_textctrl(wx.TE_PASSWORD)
-
-        # Build the menu for the custom format button
-        self.custom_format_menu = self._build_custom_format_menu()
-
-        self._set_layout()
-
+        self.add_section(_("Appearance"))
+        self.add_row(_("Language"), self._create_language(languages))
         if IS_WINDOWS:
-            self.sudo_textctrl.Hide()
+            self.add_check("dark_mode", _("Dark theme"))
+        self.add_note(_("These changes take effect after a restart"))
 
-        self.sudo_textctrl.SetToolTip(wx.ToolTip(_("SUDO password")))
+        self.add_section(_("Confirmations"))
+        self.add_check("confirm_exit", _("Confirm on exit"))
+        self.add_check("confirm_deletion", _("Confirm item deletion"))
 
-    def _set_layout(self) -> None:
-        main_sizer = wx.BoxSizer(wx.HORIZONTAL)
-        vertical_sizer = wx.BoxSizer(wx.VERTICAL)
+        self.add_section(_("When the queue ends"))
+        self.add_check("show_completion_popup", _("Show a system notification"))
+        self.shutdown = self.add_check("shutdown", _("Shut down the computer"))
+        self.sudo: wx.TextCtrl | None = None
+        if not IS_WINDOWS:
+            self.sudo = self.create_text("sudo_password", wx.TE_PASSWORD)
+            self.add_row(_("SUDO password"), self.sudo)
 
-        vertical_sizer.Add(self.language_label)
-        vertical_sizer.Add(self.language_combobox, flag=wx.EXPAND | wx.ALL, border=5)
+    def _create_language(self, languages: dict[str, str]) -> wx.adv.BitmapComboBox:
+        codes = list(languages)
+        control = wx.adv.BitmapComboBox(self, style=wx.CB_READONLY)
 
-        vertical_sizer.Add(self.filename_format_label, flag=wx.TOP, border=5)
-        vertical_sizer.Add(
-            self.filename_format_combobox, flag=wx.EXPAND | wx.ALL, border=5
+        for code, name in languages.items():
+            flag = catalog.get(code.split("_")[1], catalog["BLANK"])
+            control.Append(name, flag.GetBitmap())
+
+        self.bind_option(
+            "locale_name",
+            lambda: codes[control.GetSelection()],
+            lambda code: control.SetSelection(
+                codes.index(code if code in codes else "en_US")
+            ),
+        )
+        return control
+
+    def refresh(self) -> None:
+        if self.sudo is not None:
+            self.sudo.Enable(self.shutdown.GetValue())
+
+
+class FilesPage(Page):
+    # Label -> field, None is a separator
+    TEMPLATE_FIELDS = (
+        "id",
+        "title",
+        "ext",
+        "uploader",
+        "resolution",
+        "autonumber",
+        None,
+        "view_count",
+        "like_count",
+        "comment_count",
+        "age_limit",
+        "width",
+        "height",
+        "extractor",
+        None,
+        "playlist",
+        "playlist_index",
+    )
+
+    def __init__(self, parent: wx.Window):
+        super().__init__(parent)
+
+        self.add_section(_("Destination"))
+        self.path = self.create_text("save_path")
+        self.add_row(
+            _("Default folder"), self.path, self.create_button("...", self._choose_path)
         )
 
-        custom_format_sizer = wx.BoxSizer(wx.HORIZONTAL)
-        custom_format_sizer.Add(
-            self.filename_custom_format, 1, wx.ALIGN_CENTER_VERTICAL
+        self.add_section(_("Filename"))
+        self.format = self.create_choice(
+            "output_format", {key: _(label) for key, label in OUTPUT_FORMATS.items()}
         )
-        custom_format_sizer.AddSpacer(5)
-        custom_format_sizer.Add(self.filename_custom_format_button)
-
-        vertical_sizer.Add(
-            custom_format_sizer,
-            flag=wx.EXPAND | wx.LEFT | wx.RIGHT | wx.BOTTOM,
-            border=5,
+        self.template = self.create_text("output_template")
+        self.template.Bind(wx.EVT_TEXT, lambda _event: self.refresh())
+        self.field_button = self.create_button(_("Insert") + "...", self._show_fields)
+        self.add_row(_("Filename format"), self.format)
+        self.add_row(_("Custom"), self.template, self.field_button)
+        self.ascii = self.add_check(
+            "restrict_filenames", _("Restrict filenames to ASCII")
         )
+        self.preview = self.add_note("")
 
-        vertical_sizer.Add(self.filename_opts_label, flag=wx.TOP, border=5)
-        vertical_sizer.Add(self.filename_ascii_checkbox, flag=wx.ALL, border=5)
+        self.add_section(_("Modification date"))
+        self.add_check("nomtime", _("Use the download date instead of the video date"))
 
-        vertical_sizer.Add(self.more_opts_label, flag=wx.TOP, border=5)
-        vertical_sizer.Add(self.dark_mode_checkbox, flag=wx.ALL, border=5)
-        vertical_sizer.Add(
-            self.confirm_exit_checkbox,
-            flag=wx.LEFT | wx.RIGHT | wx.BOTTOM,
-            border=5,
-        )
-        vertical_sizer.Add(
-            self.confirm_deletion_checkbox,
-            flag=wx.LEFT | wx.RIGHT | wx.BOTTOM,
-            border=5,
-        )
-        vertical_sizer.Add(
-            self.show_completion_popup_checkbox,
-            flag=wx.LEFT | wx.RIGHT | wx.BOTTOM,
-            border=5,
-        )
+    def _choose_path(self) -> None:
+        with wx.DirDialog(self, _("Choose Directory"), self.path.GetValue()) as dialog:
+            if dialog.ShowModal() == wx.ID_OK:
+                self.path.SetValue(dialog.GetPath())
 
-        shutdown_sizer = wx.BoxSizer(wx.HORIZONTAL)
-        shutdown_sizer.Add(self.shutdown_checkbox)
-        shutdown_sizer.AddSpacer(-1)
-        shutdown_sizer.Add(self.sudo_textctrl, 1)
-
-        vertical_sizer.Add(
-            shutdown_sizer, flag=wx.EXPAND | wx.LEFT | wx.RIGHT | wx.BOTTOM, border=5
-        )
-
-        main_sizer.Add(vertical_sizer, 1, wx.EXPAND | wx.ALL, border=5)
-        self.SetSizer(main_sizer)
-
-    def _build_custom_format_menu(self) -> wx.Menu:
+    def _show_fields(self) -> None:
         menu = wx.Menu()
 
-        for template in self.OUTPUT_TEMPLATES:
-            if template:
-                menu_item = menu.Append(wx.ID_ANY, template)
-                menu.Bind(wx.EVT_MENU, self._on_template, menu_item)
-            else:
+        for field in self.TEMPLATE_FIELDS:
+            if field is None:
                 menu.AppendSeparator()
+            else:
+                item = menu.Append(wx.ID_ANY, field)
+                menu.Bind(
+                    wx.EVT_MENU, lambda _event, field=field: self.add_field(field), item
+                )
 
-        return menu
+        self.field_button.PopupMenu(
+            menu, wx.Point(0, self.field_button.GetSize().height)
+        )
+        menu.Destroy()
 
-    def _on_template(self, event) -> None:
-        """Event handler for the wx.EVT_MENU of the custom_format_menu menu items."""
-        label: str = self.custom_format_menu.GetLabelText(event.GetId())
-        label = label.lower().replace(" ", "_")
+    def add_field(self, field: str) -> None:
+        template = self.template.GetValue()
+        prefix = "." if field == "ext" else "-"
 
-        custom_format: str = self.filename_custom_format.GetValue()
-
-        prefix: str = "." if label == "ext" else "-"
-        if not custom_format or custom_format[-1] == os.sep:
-            # If the custom format is empty or ends with path separator
-            # remove the prefix
+        if not template or template[-1] == os.sep:
             prefix = ""
 
-        template: str = f"{prefix}%({label})s"
-        self.filename_custom_format.SetValue(custom_format + template)
+        self.template.SetValue(f"{template}{prefix}%({field})s")
 
-    def _on_format(self, event) -> None:
-        """Event handler for the wx.EVT_BUTTON of the filename_custom_format_button."""
-        event_object_pos = event.EventObject.GetPosition()
-        event_object_height = event.EventObject.GetSize()[1]
-        event_object_pos = (
-            event_object_pos[0],
-            event_object_pos[1] + event_object_height,
+    def refresh(self) -> None:
+        options: Options = {}
+        self.save(options)
+        is_custom = options["output_format"] == "3"
+        self.template.Enable(is_custom)
+        self.field_button.Enable(is_custom)
+        # The label interprets the character &
+        name = wx.Control.EscapeMnemonics(preview_filename(options))
+        self.preview.SetLabel(f"{_('Preview')}: {name}")
+
+
+class FormatsPage(Page):
+    def __init__(self, parent: wx.Window, dialog: PreferencesDialog):
+        super().__init__(parent)
+
+        self.add_section(_("Quality"))
+        self.add_row(
+            _("Default format"), self.create_choice("preset", get_preset_labels())
         )
-        self.PopupMenu(self.custom_format_menu, event_object_pos)
-
-    # noinspection PyUnusedLocal
-    def _on_restart(self, event) -> None:
-        """Event handler for the wx.EVT_COMBOBOX of the language_combobox."""
-        wx.MessageBox(
-            _("In order for the changes to take effect please restart {0}").format(
-                __appname__
+        self.add_row(
+            _("Audio quality"),
+            self.create_choice(
+                "audio_quality", {"0": _("high"), "5": _("mid"), "9": _("low")}
             ),
-            _("Restart"),
-            wx.OK | wx.ICON_INFORMATION,
+        )
+
+        self.add_section(_("Custom format"))
+        self.filter = wx.TextCtrl(self)
+        self.filter.SetHint("bestvideo[height<=480]+bestaudio/best")
+        # The option can't be empty, "0" is the best quality
+        self.bind_option(
+            "video_format",
+            lambda: self.filter.GetValue().strip() or "0",
+            lambda value: self.filter.SetValue("" if value == "0" else value),
+        )
+        self.add_row(_("Filter"), self.filter)
+        audio_formats = {"": _("Don't convert"), **AUDIO_FORMATS}
+        self.add_row(
+            _("Convert to audio"), self.create_choice("audio_format", audio_formats)
+        )
+        self.add_check("to_audio", _("Extract audio from video file"))
+
+        self.add_section(_("After the download"))
+        self.add_check("keep_video", _("Keep original files"))
+        self.add_check("embed_thumbnail", _("Embed thumbnail in audio file"))
+        self.add_check("add_metadata", _("Add metadata to file"))
+
+        self.add_section("FFmpeg")
+        self.ffmpeg_path = self.create_text("ffmpeg_path")
+        self.ffmpeg_path.SetHint(_("Automatic"))
+        self.add_row(
+            _("Location"),
+            self.ffmpeg_path,
+            self.create_button(_("Locate") + "...", self._locate_ffmpeg),
+        )
+        ffmpeg = dialog.requirements.ffmpeg if dialog.requirements else None
+        self.add_note(
+            _("In use: {0}").format(ffmpeg.ffmpeg if ffmpeg else _("not found"))
+        )
+        self.install_button = self.create_button(
+            _("Install or update FFmpeg"),
+            lambda: dialog.accept(PreferencesDialog.INSTALL_FFMPEG),
+        )
+        self.install_button.Enable(dialog.can_update and get_install_size() is not None)
+        self.add_buttons(self.install_button)
+
+    def _locate_ffmpeg(self) -> None:
+        with wx.FileDialog(
             self,
-        )
-
-    # noinspection PyUnusedLocal
-    def _on_filename(self, event) -> None:
-        """Event handler for the wx.EVT_COMBOBOX of the filename_format_combobox."""
-        custom_selected: bool = (
-            self.filename_format_combobox.GetValue() == OUTPUT_FORMATS["3"]
-        )
-
-        self.filename_custom_format.Enable(custom_selected)
-        self.filename_custom_format_button.Enable(custom_selected)
-
-    # noinspection PyUnusedLocal
-    def _on_shutdown(self, event) -> None:
-        """Event handler for the wx.EVT_CHECKBOX of the shutdown_checkbox."""
-        self.sudo_textctrl.Enable(self.shutdown_checkbox.GetValue())
-
-    def load_options(self) -> None:
-        self.language_combobox.SetValue(
-            self.LOCALE_NAMES.get(self.opt_manager.options["locale_name"], _("English"))
-        )
-        self.filename_format_combobox.SetValue(
-            OUTPUT_FORMATS[self.opt_manager.options["output_format"]]
-        )
-        self.filename_custom_format.SetValue(
-            self.opt_manager.options["output_template"]
-        )
-        self.filename_ascii_checkbox.SetValue(
-            self.opt_manager.options["restrict_filenames"]
-        )
-        self.dark_mode_checkbox.SetValue(self.opt_manager.options["dark_mode"])
-        self.shutdown_checkbox.SetValue(self.opt_manager.options["shutdown"])
-        self.sudo_textctrl.SetValue(self.opt_manager.options["sudo_password"])
-        self.confirm_exit_checkbox.SetValue(self.opt_manager.options["confirm_exit"])
-        self.show_completion_popup_checkbox.SetValue(
-            self.opt_manager.options["show_completion_popup"]
-        )
-        self.confirm_deletion_checkbox.SetValue(
-            self.opt_manager.options["confirm_deletion"]
-        )
-
-        # REFACTOR Automatically call on the new methods
-        # save_options
-        # load_options
-        # NOTE Maybe on init add callback?
-        self._on_filename(None)
-        self._on_shutdown(None)
-
-    def save_options(self) -> None:
-        self.opt_manager.options["locale_name"] = get_key(
-            self.language_combobox.GetValue(), self.LOCALE_NAMES, "en_US"
-        )
-        self.opt_manager.options["output_format"] = get_key(
-            self.filename_format_combobox.GetValue(), OUTPUT_FORMATS, "1"
-        )
-        self.opt_manager.options[
-            "output_template"
-        ] = self.filename_custom_format.GetValue()
-        self.opt_manager.options[
-            "restrict_filenames"
-        ] = self.filename_ascii_checkbox.GetValue()
-        self.opt_manager.options["dark_mode"] = self.dark_mode_checkbox.GetValue()
-        self.opt_manager.options["shutdown"] = self.shutdown_checkbox.GetValue()
-        self.opt_manager.options["sudo_password"] = self.sudo_textctrl.GetValue()
-        self.opt_manager.options["confirm_exit"] = self.confirm_exit_checkbox.GetValue()
-        self.opt_manager.options[
-            "show_completion_popup"
-        ] = self.show_completion_popup_checkbox.GetValue()
-        self.opt_manager.options[
-            "confirm_deletion"
-        ] = self.confirm_deletion_checkbox.GetValue()
+            _("Locate FFmpeg"),
+            wildcard=f"{FFMPEG_BIN}|{FFMPEG_BIN}*",
+            style=wx.FD_OPEN | wx.FD_FILE_MUST_EXIST,
+        ) as dialog:
+            if dialog.ShowModal() == wx.ID_OK:
+                self.ffmpeg_path.SetValue(dialog.GetPath())
 
 
-class FormatsTab(TabPanel):
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
+class SubtitlesPage(Page):
+    # Option of each choice, only one of them can be enabled
+    MODES = (None, "write_auto_subs", "write_all_subs", "write_subs")
 
-        self.AUDIO_QUALITY: dict[str, str] = {
-            "0": _("high"),
-            "5": _("mid"),
-            "9": _("low"),
-        }
-
-        self.video_formats_label = self.crt_statictext(_("Video formats"))
-        self.video_formats_checklistbox = self.crt_checklistbox(
-            list(VIDEO_FORMATS.values())
-        )
-
-        self.audio_formats_label = self.crt_statictext(_("Audio formats"))
-        self.audio_formats_checklistbox = self.crt_checklistbox(
-            list(AUDIO_FORMATS.values())
-        )
-
-        self.post_proc_opts_label = self.crt_statictext(_("Post-Process options"))
-        self.keep_video_checkbox = self.crt_checkbox(_("Keep original files"))
-        self.extract_audio_checkbox = self.crt_checkbox(
-            _("Extract audio from video file")
-        )
-        self.embed_thumbnail_checkbox = self.crt_checkbox(
-            _("Embed thumbnail in audio file")
-        )
-        self.add_metadata_checkbox = self.crt_checkbox(_("Add metadata to file"))
-
-        self.audio_quality_label = self.crt_statictext(_("Audio quality"))
-        self.audio_quality_combobox = self.crt_combobox(
-            list(self.AUDIO_QUALITY.values())
-        )
-
-        self._set_layout()
-
-    def _set_layout(self) -> None:
-        main_sizer = wx.BoxSizer(wx.HORIZONTAL)
-        vertical_sizer = wx.BoxSizer(wx.VERTICAL)
-
-        vertical_sizer.Add(self.video_formats_label)
-        vertical_sizer.Add(
-            self.video_formats_checklistbox, 1, wx.EXPAND | wx.ALL, border=5
-        )
-
-        vertical_sizer.Add(self.audio_formats_label, flag=wx.TOP, border=5)
-        vertical_sizer.Add(
-            self.audio_formats_checklistbox, 1, wx.EXPAND | wx.ALL, border=5
-        )
-
-        vertical_sizer.Add(self.post_proc_opts_label, flag=wx.TOP, border=5)
-        vertical_sizer.Add(self.keep_video_checkbox, flag=wx.ALL, border=5)
-        vertical_sizer.Add(
-            self.extract_audio_checkbox, flag=wx.LEFT | wx.RIGHT | wx.BOTTOM, border=5
-        )
-        vertical_sizer.Add(
-            self.embed_thumbnail_checkbox, flag=wx.LEFT | wx.RIGHT | wx.BOTTOM, border=5
-        )
-        vertical_sizer.Add(
-            self.add_metadata_checkbox, flag=wx.LEFT | wx.RIGHT | wx.BOTTOM, border=5
-        )
-
-        audio_quality_sizer = wx.BoxSizer(wx.HORIZONTAL)
-        audio_quality_sizer.Add(self.audio_quality_label, flag=wx.ALIGN_CENTER_VERTICAL)
-        audio_quality_sizer.AddSpacer(20)
-        audio_quality_sizer.Add(self.audio_quality_combobox)
-
-        vertical_sizer.Add(
-            audio_quality_sizer, flag=wx.LEFT | wx.RIGHT | wx.BOTTOM, border=5
-        )
-
-        main_sizer.Add(vertical_sizer, 1, wx.EXPAND | wx.ALL, border=5)
-        self.SetSizer(main_sizer)
-
-    def load_options(self) -> None:
-        checked_video_formats: list[str] = [
-            VIDEO_FORMATS[get_key(vformat, VIDEO_FORMATS)]
-            for vformat in self.opt_manager.options["selected_video_formats"]
-        ]
-        self.video_formats_checklistbox.SetCheckedStrings(checked_video_formats)
-        checked_audio_formats: list[str] = [
-            AUDIO_FORMATS[get_key(aformat, AUDIO_FORMATS)]
-            for aformat in self.opt_manager.options["selected_audio_formats"]
-        ]
-        self.audio_formats_checklistbox.SetCheckedStrings(checked_audio_formats)
-        self.keep_video_checkbox.SetValue(self.opt_manager.options["keep_video"])
-        self.audio_quality_combobox.SetValue(
-            self.AUDIO_QUALITY[self.opt_manager.options["audio_quality"]]
-        )
-        self.extract_audio_checkbox.SetValue(self.opt_manager.options["to_audio"])
-        self.embed_thumbnail_checkbox.SetValue(
-            self.opt_manager.options["embed_thumbnail"]
-        )
-        self.add_metadata_checkbox.SetValue(self.opt_manager.options["add_metadata"])
-
-    def save_options(self):
-        checked_video_formats: list[str] = [
-            VIDEO_FORMATS[get_key(vformat, VIDEO_FORMATS)]
-            for vformat in self.video_formats_checklistbox.GetCheckedStrings()
-        ]
-        self.opt_manager.options["selected_video_formats"] = checked_video_formats
-        checked_audio_formats: list[str] = [
-            AUDIO_FORMATS[get_key(aformat, AUDIO_FORMATS)]
-            for aformat in self.audio_formats_checklistbox.GetCheckedStrings()
-        ]
-        self.opt_manager.options["selected_audio_formats"] = checked_audio_formats
-        self.opt_manager.options["keep_video"] = self.keep_video_checkbox.GetValue()
-        self.opt_manager.options["audio_quality"] = get_key(
-            self.audio_quality_combobox.GetValue(), self.AUDIO_QUALITY, "5"
-        )
-        self.opt_manager.options["to_audio"] = self.extract_audio_checkbox.GetValue()
-        self.opt_manager.options[
-            "embed_thumbnail"
-        ] = self.embed_thumbnail_checkbox.GetValue()
-        self.opt_manager.options["add_metadata"] = self.add_metadata_checkbox.GetValue()
-
-
-class DownloadsTab(TabPanel):
-    FILESIZES: dict[str, str] = {
+    UNITS = {
         "": "Bytes",
         "k": "Kilobytes",
         "m": "Megabytes",
@@ -699,11 +383,11 @@ class DownloadsTab(TabPanel):
         "y": "Yottabytes",
     }
 
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
+    def __init__(self, parent: wx.Window):
+        super().__init__(parent)
 
         # Lang code = ISO 639-1
-        self.SUBS_LANG: dict[str, str] = {
+        languages = {
             "en": _("English"),
             "fr": _("French"),
             "de": _("German"),
@@ -720,412 +404,216 @@ class DownloadsTab(TabPanel):
             "zh": _("Chinese"),
         }
 
-        self.SUBS_CHOICES: list[str] = [
-            _("None"),
-            _("Automatic subtitles (YOUTUBE ONLY)"),
-            _("All available subtitles"),
-            _("Subtitles by language"),
-        ]
-
-        self.subtitles_label = self.crt_statictext(_("Subtitles"))
-        self.subtitles_combobox = self.crt_combobox(
-            self.SUBS_CHOICES, event_handler=self._on_subtitles
-        )
-        self.subtitles_lang_listbox = self.crt_listbox(list(self.SUBS_LANG.values()))
-
-        self.subtitles_opts_label = self.crt_statictext(_("Subtitles options"))
-        self.embed_subs_checkbox = self.crt_checkbox(
-            _("Embed subtitles into video file (mp4 ONLY)")
-        )
-
-        self.playlist_box = self.crt_staticbox(_("Playlist"))
-
-        self.playlist_start_label = self.crt_statictext(_("Start"))
-        self.playlist_start_spinctrl = self.crt_spinctrl((1, 9999))
-        self.playlist_stop_label = self.crt_statictext(_("Stop"))
-        self.playlist_stop_spinctrl = self.crt_spinctrl()
-        self.playlist_max_label = self.crt_statictext(_("Max"))
-        self.playlist_max_spinctrl = self.crt_spinctrl()
-
-        self.filesize_box = self.crt_staticbox(_("Filesize"))
-
-        self.filesize_max_label = self.crt_statictext(_("Max"))
-        self.filesize_max_spinctrl = self.crt_spinctrl((0, 1024))
-        self.filesize_max_sizeunit_combobox = self.crt_combobox(
-            list(self.FILESIZES.values())
-        )
-        self.filesize_min_label = self.crt_statictext(_("Min"))
-        self.filesize_min_spinctrl = self.crt_spinctrl((0, 1024))
-        self.filesize_min_sizeunit_combobox = self.crt_combobox(
-            list(self.FILESIZES.values())
-        )
-
-        self._set_layout()
-
-    def _set_layout(self) -> None:
-        main_sizer = wx.BoxSizer(wx.HORIZONTAL)
-        vertical_sizer = wx.BoxSizer(wx.VERTICAL)
-
-        vertical_sizer.Add(self.subtitles_label)
-        vertical_sizer.Add(self.subtitles_combobox, flag=wx.EXPAND | wx.ALL, border=5)
-        vertical_sizer.Add(
-            self.subtitles_lang_listbox,
-            1,
-            wx.EXPAND | wx.LEFT | wx.RIGHT | wx.BOTTOM,
-            border=5,
-        )
-
-        vertical_sizer.Add(self.subtitles_opts_label, flag=wx.TOP, border=5)
-        vertical_sizer.Add(self.embed_subs_checkbox, flag=wx.ALL, border=5)
-
-        plist_and_fsize_sizer = wx.BoxSizer(wx.HORIZONTAL)
-        plist_and_fsize_sizer.Add(self._build_playlist_sizer(), 1, wx.EXPAND)
-        plist_and_fsize_sizer.AddSpacer(5)
-        plist_and_fsize_sizer.Add(self._build_filesize_sizer(), 1, wx.EXPAND)
-
-        vertical_sizer.Add(plist_and_fsize_sizer, 1, wx.EXPAND | wx.TOP, border=5)
-
-        main_sizer.Add(vertical_sizer, 1, wx.EXPAND | wx.ALL, border=5)
-        self.SetSizer(main_sizer)
-
-    def _build_playlist_sizer(self) -> wx.StaticBoxSizer:
-        playlist_box_sizer = wx.StaticBoxSizer(self.playlist_box, wx.VERTICAL)
-        playlist_box_sizer.AddSpacer(10)
-
-        border = wx.GridBagSizer(5, 40)
-
-        border.Add(self.playlist_start_label, (0, 0), flag=wx.ALIGN_CENTER_VERTICAL)
-        border.Add(self.playlist_start_spinctrl, (0, 1))
-
-        border.Add(self.playlist_stop_label, (1, 0), flag=wx.ALIGN_CENTER_VERTICAL)
-        border.Add(self.playlist_stop_spinctrl, (1, 1))
-
-        border.Add(self.playlist_max_label, (2, 0), flag=wx.ALIGN_CENTER_VERTICAL)
-        border.Add(self.playlist_max_spinctrl, (2, 1))
-
-        playlist_box_sizer.Add(border, flag=wx.ALIGN_CENTER)
-
-        return playlist_box_sizer
-
-    def _build_filesize_sizer(self) -> wx.StaticBoxSizer:
-        filesize_box_sizer = wx.StaticBoxSizer(self.filesize_box, wx.VERTICAL)
-
-        border = wx.GridBagSizer(5, 20)
-
-        border.Add(self.filesize_max_label, (0, 0), (1, 2), wx.ALIGN_CENTER_HORIZONTAL)
-
-        border.Add(self.filesize_max_spinctrl, (1, 0))
-        border.Add(self.filesize_max_sizeunit_combobox, (1, 1))
-
-        border.Add(self.filesize_min_label, (2, 0), (1, 2), wx.ALIGN_CENTER_HORIZONTAL)
-
-        border.Add(self.filesize_min_spinctrl, (3, 0))
-        border.Add(self.filesize_min_sizeunit_combobox, (3, 1))
-
-        filesize_box_sizer.Add(border, flag=wx.ALIGN_CENTER)
-
-        return filesize_box_sizer
-
-    # noinspection PyUnusedLocal
-    def _on_subtitles(self, event) -> None:
-        """Event handler for the wx.EVT_COMBOBOX of the subtitles_combobox."""
-        self.subtitles_lang_listbox.Enable(
-            self.subtitles_combobox.GetValue() == self.SUBS_CHOICES[-1]
-        )
-
-    def load_options(self) -> None:
-        # NOTE Find a better way to do this
-        if self.opt_manager.options["write_subs"]:
-            self.subtitles_combobox.SetValue(self.SUBS_CHOICES[3])
-        elif self.opt_manager.options["write_all_subs"]:
-            self.subtitles_combobox.SetValue(self.SUBS_CHOICES[2])
-        elif self.opt_manager.options["write_auto_subs"]:
-            self.subtitles_combobox.SetValue(self.SUBS_CHOICES[1])
-        else:
-            self.subtitles_combobox.SetValue(self.SUBS_CHOICES[0])
-
-        self.subtitles_lang_listbox.SetStringSelection(
-            self.SUBS_LANG[self.opt_manager.options["subs_lang"]]
-        )
-        self.embed_subs_checkbox.SetValue(self.opt_manager.options["embed_subs"])
-        self.playlist_start_spinctrl.SetValue(
-            self.opt_manager.options["playlist_start"]
-        )
-        self.playlist_stop_spinctrl.SetValue(self.opt_manager.options["playlist_end"])
-        self.playlist_max_spinctrl.SetValue(self.opt_manager.options["max_downloads"])
-        self.filesize_min_spinctrl.SetValue(self.opt_manager.options["min_filesize"])
-        self.filesize_max_spinctrl.SetValue(self.opt_manager.options["max_filesize"])
-        self.filesize_min_sizeunit_combobox.SetValue(
-            self.FILESIZES[self.opt_manager.options["min_filesize_unit"]]
-        )
-        self.filesize_max_sizeunit_combobox.SetValue(
-            self.FILESIZES[self.opt_manager.options["max_filesize_unit"]]
-        )
-
-        self._on_subtitles(None)
-
-    def save_options(self) -> None:
-        subs_choice: int = self.SUBS_CHOICES.index(self.subtitles_combobox.GetValue())
-
-        self.opt_manager.options["write_subs"] = False
-        self.opt_manager.options["write_all_subs"] = False
-        self.opt_manager.options["write_auto_subs"] = False
-
-        if subs_choice == 1:
-            self.opt_manager.options["write_auto_subs"] = True
-        elif subs_choice == 2:
-            self.opt_manager.options["write_all_subs"] = True
-        elif subs_choice == 3:
-            self.opt_manager.options["write_subs"] = True
-
-        self.opt_manager.options["subs_lang"] = get_key(
-            self.subtitles_lang_listbox.GetStringSelection(), self.SUBS_LANG, "en"
-        )
-        self.opt_manager.options["embed_subs"] = self.embed_subs_checkbox.GetValue()
-        self.opt_manager.options[
-            "playlist_start"
-        ] = self.playlist_start_spinctrl.GetValue()
-        self.opt_manager.options[
-            "playlist_end"
-        ] = self.playlist_stop_spinctrl.GetValue()
-        self.opt_manager.options[
-            "max_downloads"
-        ] = self.playlist_max_spinctrl.GetValue()
-        self.opt_manager.options["min_filesize"] = self.filesize_min_spinctrl.GetValue()
-        self.opt_manager.options["max_filesize"] = self.filesize_max_spinctrl.GetValue()
-        self.opt_manager.options["min_filesize_unit"] = get_key(
-            self.filesize_min_sizeunit_combobox.GetValue(), self.FILESIZES, ""
-        )
-        self.opt_manager.options["max_filesize_unit"] = get_key(
-            self.filesize_max_sizeunit_combobox.GetValue(), self.FILESIZES, ""
-        )
-
-
-class AdvancedTab(TabPanel):
-    TEXTCTRL_SIZE: tuple[int, int] = (300, -1)
-
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
-        self.parent: OptionsFrame = args[0]
-        self.retries_label = self.crt_statictext(_("Retries"))
-        self.retries_spinctrl = self.crt_spinctrl((1, 999))
-
-        self.auth_label = self.crt_statictext(_("Authentication"))
-
-        self.username_label = self.crt_statictext(_("Username"))
-        self.username_textctrl = self.crt_textctrl()
-        self.password_label = self.crt_statictext(_("Password"))
-        self.password_textctrl = self.crt_textctrl(wx.TE_PASSWORD)
-        self.video_pass_label = self.crt_statictext(_("Video password"))
-        self.video_pass_textctrl = self.crt_textctrl(wx.TE_PASSWORD)
-
-        self.network_label = self.crt_statictext(_("Network"))
-
-        self.proxy_label = self.crt_statictext(_("Proxy"))
-        self.proxy_textctrl = self.crt_textctrl()
-        self.useragent_label = self.crt_statictext(_("User agent"))
-        self.useragent_textctrl = self.crt_textctrl()
-        self.referer_label = self.crt_statictext(_("Referer"))
-        self.referer_textctrl = self.crt_textctrl()
-
-        self.logging_label = self.crt_statictext(_("Logging"))
-
-        self.enable_log_checkbox = self.crt_checkbox(
-            _("Enable log"), self._on_enable_log
-        )
-        self.view_log_button = self.crt_button(_("View"), self._on_view)
-        self.clear_log_button = self.crt_button(_("Clear"), self._on_clear)
-
-        self._set_layout()
-
-        if self.log_manager is None:
-            self.view_log_button.Disable()
-            self.clear_log_button.Disable()
-
-    def _set_layout(self):
-        main_sizer = wx.BoxSizer(wx.HORIZONTAL)
-        vertical_sizer = wx.BoxSizer(wx.VERTICAL)
-
-        # Set up retries box
-        retries_sizer = wx.BoxSizer(wx.HORIZONTAL)
-        retries_sizer.Add(self.retries_label, flag=wx.ALIGN_CENTER_VERTICAL)
-        retries_sizer.AddSpacer(20)
-        retries_sizer.Add(self.retries_spinctrl)
-        vertical_sizer.Add(
-            retries_sizer, flag=wx.ALIGN_RIGHT | wx.TOP | wx.RIGHT, border=5
-        )
-
-        # Set up authentication box
-        vertical_sizer.Add(self.auth_label, flag=wx.TOP, border=10)
-        auth_sizer = wx.GridBagSizer(5, -1)
-
-        auth_sizer.Add(self.username_label, (0, 0), flag=wx.ALIGN_CENTER_VERTICAL)
-        auth_sizer.Add(self.username_textctrl, (0, 2))
-
-        auth_sizer.Add(self.password_label, (1, 0), flag=wx.ALIGN_CENTER_VERTICAL)
-        auth_sizer.Add(self.password_textctrl, (1, 2))
-
-        auth_sizer.Add(self.video_pass_label, (2, 0), flag=wx.ALIGN_CENTER_VERTICAL)
-        auth_sizer.Add(self.video_pass_textctrl, (2, 2))
-
-        auth_sizer.AddGrowableCol(1)
-        vertical_sizer.Add(auth_sizer, flag=wx.EXPAND | wx.ALL, border=5)
-
-        # Set up network box
-        vertical_sizer.Add(self.network_label, flag=wx.TOP, border=10)
-        network_sizer = wx.GridBagSizer(5, -1)
-
-        network_sizer.Add(self.proxy_label, (0, 0), flag=wx.ALIGN_CENTER_VERTICAL)
-        network_sizer.Add(self.proxy_textctrl, (0, 2))
-
-        network_sizer.Add(self.useragent_label, (1, 0), flag=wx.ALIGN_CENTER_VERTICAL)
-        network_sizer.Add(self.useragent_textctrl, (1, 2))
-
-        network_sizer.Add(self.referer_label, (2, 0), flag=wx.ALIGN_CENTER_VERTICAL)
-        network_sizer.Add(self.referer_textctrl, (2, 2))
-
-        network_sizer.AddGrowableCol(1)
-        vertical_sizer.Add(network_sizer, flag=wx.EXPAND | wx.ALL, border=5)
-
-        # Set up logging box
-        vertical_sizer.Add(self.logging_label, flag=wx.TOP, border=10)
-
-        logging_sizer = wx.BoxSizer(wx.HORIZONTAL)
-        logging_sizer.Add(self.enable_log_checkbox)
-        logging_sizer.AddSpacer(-1)
-        logging_sizer.Add(self.view_log_button)
-        logging_sizer.AddSpacer(5)
-        logging_sizer.Add(self.clear_log_button)
-
-        vertical_sizer.Add(logging_sizer, flag=wx.EXPAND | wx.ALL, border=5)
-
-        main_sizer.Add(vertical_sizer, 1, wx.EXPAND | wx.ALL, border=5)
-        self.SetSizer(main_sizer)
-
-    # noinspection PyUnusedLocal
-    def _on_enable_log(self, event) -> None:
-        """Event handler for the wx.EVT_CHECKBOX of the enable_log_checkbox."""
-        wx.MessageBox(
-            _("In order for the changes to take effect please restart {0}").format(
-                __appname__
-            ),
-            _("Restart"),
-            wx.OK | wx.ICON_INFORMATION,
+        self.add_section(_("Subtitles"))
+        self.mode = wx.Choice(
             self,
+            choices=[
+                _("None"),
+                _("Automatic subtitles (YOUTUBE ONLY)"),
+                _("All available subtitles"),
+                _("Subtitles by language"),
+            ],
         )
+        self.mode.Bind(wx.EVT_CHOICE, lambda _event: self.refresh())
+        self.options.extend(mode for mode in self.MODES if mode)
+        self._loaders.append(self._load_mode)
+        self._savers.append(self._save_mode)
+        self.language = self.create_choice("subs_lang", languages)
+        self.add_row(_("Download"), self.mode)
+        self.add_row(_("Language"), self.language)
+        self.add_check("embed_subs", _("Embed subtitles into video file (mp4 ONLY)"))
 
-    # noinspection PyUnusedLocal
-    def _on_view(self, event) -> None:
-        """Event handler for the wx.EVT_BUTTON of the view_log_button."""
-        log_window = LogGUI(self.parent)
-        log_window.load(self.log_manager.log_file)
-        log_window.Show()
+        self.add_section(_("Playlist"))
+        self.add_row(_("First video"), self.create_spin("playlist_start", 1, 9999))
+        self.add_row(_("Last video"), self.create_spin("playlist_end", 0, 9999))
+        self.add_row(_("Maximum downloads"), self.create_spin("max_downloads", 0, 9999))
 
-    # noinspection PyUnusedLocal
-    def _on_clear(self, event) -> None:
-        """Event handler for the wx.EVT_BUTTON of the clear_log_button."""
-        if self.log_manager is not None:
-            self.log_manager.clear()
+        self.add_section(_("Filesize"))
+        for label, option in (
+            (_("Min"), "min_filesize"),
+            (_("Max"), "max_filesize"),
+        ):
+            self.add_row(
+                label,
+                self.create_spin(option, 0, 9999),
+                self.create_choice(f"{option}_unit", self.UNITS),
+            )
+        self.add_note(_("0 means no limit"))
 
-    def load_options(self) -> None:
-        self.retries_spinctrl.SetValue(self.opt_manager.options["retries"])
-        self.username_textctrl.SetValue(self.opt_manager.options["username"])
-        self.password_textctrl.SetValue(self.opt_manager.options["password"])
-        self.video_pass_textctrl.SetValue(self.opt_manager.options["video_password"])
-        self.proxy_textctrl.SetValue(self.opt_manager.options["proxy"])
-        self.useragent_textctrl.SetValue(self.opt_manager.options["user_agent"])
-        self.referer_textctrl.SetValue(self.opt_manager.options["referer"])
-        self.enable_log_checkbox.SetValue(self.opt_manager.options["enable_log"])
+    def _load_mode(self, options: Options) -> None:
+        enabled = [index for index, mode in enumerate(self.MODES) if options.get(mode)]
+        self.mode.SetSelection(max(enabled, default=0))
 
-    def save_options(self) -> None:
-        self.opt_manager.options["retries"] = self.retries_spinctrl.GetValue()
-        self.opt_manager.options["username"] = self.username_textctrl.GetValue()
-        self.opt_manager.options["password"] = self.password_textctrl.GetValue()
-        self.opt_manager.options["video_password"] = self.video_pass_textctrl.GetValue()
-        self.opt_manager.options["proxy"] = self.proxy_textctrl.GetValue()
-        self.opt_manager.options["user_agent"] = self.useragent_textctrl.GetValue()
-        self.opt_manager.options["referer"] = self.referer_textctrl.GetValue()
-        self.opt_manager.options["enable_log"] = self.enable_log_checkbox.GetValue()
+    def _save_mode(self, options: Options) -> None:
+        for index, mode in enumerate(self.MODES):
+            if mode is not None:
+                options[mode] = index == self.mode.GetSelection()
+
+    def refresh(self) -> None:
+        self.language.Enable(self.MODES[self.mode.GetSelection()] == "write_subs")
 
 
-class ExtraTab(TabPanel):
-    CLI_BACKEND: list[str] = [YOUTUBEDL_BIN, YTDLP_BIN]
+class NetworkPage(Page):
+    def __init__(self, parent: wx.Window):
+        super().__init__(parent)
 
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
+        self.add_section(_("Network"))
+        self.add_row(_("Proxy"), self.create_text("proxy"))
+        self.add_row(_("User agent"), self.create_text("user_agent"))
+        self.add_row(_("Referer"), self.create_text("referer"))
+        self.add_row(_("Retries"), self.create_spin("retries", 1, 999))
 
-        self.cli_label = self.crt_statictext(_("CLI Backend"))
-        self.cli_combobox = self.crt_combobox(self.CLI_BACKEND)
-
-        self.cmdline_args_label = self.crt_statictext(
-            _("CLI Backend command line options (e.g. --help)")
+        self.add_section(_("Authentication"))
+        self.add_row(_("Username"), self.create_text("username"))
+        self.add_row(_("Password"), self.create_text("password", wx.TE_PASSWORD))
+        self.add_row(
+            _("Video password"), self.create_text("video_password", wx.TE_PASSWORD)
         )
-        self.cmdline_args_textctrl = self.crt_textctrl(wx.TE_MULTILINE)
+        self.add_note(_("The passwords are not saved when you exit"))
 
-        self.extra_opts_label = self.crt_statictext(_("Extra options"))
 
-        self.youtube_dl_debug_checkbox = self.crt_checkbox(_("Debug CLI Backend"))
-        self.ignore_errors_checkbox = self.crt_checkbox(_("Ignore errors"))
-        self.ignore_config_checkbox = self.crt_checkbox(_("Ignore CLI Backend config"))
-        self.no_mtime_checkbox = self.crt_checkbox(_("No mtime"))
-        self.native_hls_checkbox = self.crt_checkbox(_("Prefer native HLS"))
+class AdvancedPage(Page):
+    def __init__(self, parent: wx.Window, dialog: PreferencesDialog):
+        super().__init__(parent)
 
-        self._set_layout()
-
-    def _set_layout(self) -> None:
-        main_sizer = wx.BoxSizer(wx.HORIZONTAL)
-        vertical_sizer = wx.BoxSizer(wx.VERTICAL)
-
-        vertical_sizer.Add(self.cli_label)
-        vertical_sizer.Add(self.cli_combobox, flag=wx.EXPAND | wx.ALL, border=5)
-        vertical_sizer.Add(self.cmdline_args_label, flag=wx.TOP, border=5)
-        vertical_sizer.Add(self.cmdline_args_textctrl, 1, wx.EXPAND | wx.ALL, border=5)
-        vertical_sizer.Add(self.extra_opts_label, flag=wx.TOP, border=5)
-
-        extra_opts_sizer = wx.WrapSizer()
-        extra_opts_sizer.Add(self.youtube_dl_debug_checkbox)
-        extra_opts_sizer.AddSpacer(5)
-        extra_opts_sizer.Add(self.ignore_errors_checkbox)
-        extra_opts_sizer.AddSpacer(5)
-        extra_opts_sizer.Add(self.ignore_config_checkbox)
-        extra_opts_sizer.AddSpacer(5)
-        extra_opts_sizer.Add(self.no_mtime_checkbox)
-        extra_opts_sizer.AddSpacer(5)
-        extra_opts_sizer.Add(self.native_hls_checkbox)
-
-        vertical_sizer.Add(extra_opts_sizer, flag=wx.ALL, border=5)
-
-        main_sizer.Add(vertical_sizer, 1, wx.EXPAND | wx.ALL, border=5)
-        self.SetSizer(main_sizer)
-
-    @staticmethod
-    def clean_cmd_args(args: str) -> str:
-        return args.replace("'", "").replace('"', "")
-
-    def load_options(self) -> None:
-        self.cli_combobox.SetValue(
-            self.opt_manager.options.get("cli_backend", YOUTUBEDL_BIN)
+        self.add_section(_("CLI Backend"))
+        update_button = self.create_button(
+            _("Update"), lambda: dialog.accept(PreferencesDialog.UPDATE_BACKEND)
         )
-        self.cmdline_args_textctrl.SetValue(self.opt_manager.options["cmd_args"])
-        self.ignore_errors_checkbox.SetValue(self.opt_manager.options["ignore_errors"])
-        self.youtube_dl_debug_checkbox.SetValue(
-            self.opt_manager.options["youtube_dl_debug"]
+        update_button.Enable(
+            dialog.can_update and not dialog.opt_manager.options["disable_update"]
         )
-        self.ignore_config_checkbox.SetValue(self.opt_manager.options["ignore_config"])
-        self.native_hls_checkbox.SetValue(self.opt_manager.options["native_hls"])
-        self.no_mtime_checkbox.SetValue(self.opt_manager.options["nomtime"])
+        self.add_row(
+            _("Program"),
+            self.create_choice(
+                "cli_backend",
+                # The name is the same in all the languages
+                {YTDLP_BIN: YTDLP_BIN, YOUTUBEDL_BIN: YOUTUBEDL_BIN},
+            ),
+            update_button,
+        )
+        self.add_row(
+            _("Simultaneous downloads"), self.create_spin("workers_number", 1, 20)
+        )
+        self.add_row(_("Extra arguments"), self.create_text("cmd_args"))
+        self.add_check("ignore_errors", _("Ignore errors"))
+        self.add_check("ignore_config", _("Ignore CLI Backend config"))
+        self.add_check("native_hls", _("Prefer native HLS"))
 
-    def save_options(self) -> None:
-        self.opt_manager.options["cli_backend"] = self.cli_combobox.GetValue()
-        self.opt_manager.options["cmd_args"] = self.cmdline_args_textctrl.GetValue()
-        self.opt_manager.options[
-            "ignore_errors"
-        ] = self.ignore_errors_checkbox.GetValue()
-        self.opt_manager.options[
-            "youtube_dl_debug"
-        ] = self.youtube_dl_debug_checkbox.GetValue()
-        self.opt_manager.options[
-            "ignore_config"
-        ] = self.ignore_config_checkbox.GetValue()
-        self.opt_manager.options["native_hls"] = self.native_hls_checkbox.GetValue()
-        self.opt_manager.options["nomtime"] = self.no_mtime_checkbox.GetValue()
+        self.add_section(_("Logging"))
+        self.add_check("enable_log", _("Enable log") + f" ({_('after a restart')})")
+        self.add_check("youtube_dl_debug", _("Debug CLI Backend"))
+        log_manager = dialog.log_manager
+        if log_manager is not None:
+            self.add_buttons(
+                self.create_button(
+                    _("Open log"), lambda: open_file(log_manager.log_file)
+                ),
+                self.create_button(_("Clear log"), log_manager.clear),
+            )
+
+
+class PreferencesDialog(wx.Dialog):
+    """Preferences grouped by category.
+
+    Attributes:
+        action: What to do after accepting the dialog. The updates
+            show their progress in the main window.
+
+    """
+
+    UPDATE_BACKEND = "update_backend"
+    INSTALL_FFMPEG = "install_ffmpeg"
+
+    MIN_SIZE = (600, 420)
+
+    def __init__(
+        self,
+        parent: wx.Window | None,
+        opt_manager: OptionsManager,
+        log_manager: LogManager | None = None,
+        requirements: RequirementsChecked | None = None,
+        can_update: bool = True,
+    ):
+        super().__init__(
+            parent,
+            title=_("Preferences"),
+            size=wx.Size(*opt_manager.options["opts_win_size"]),
+            style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER,
+        )
+        self.opt_manager = opt_manager
+        self.log_manager = log_manager
+        self.requirements = requirements
+        self.can_update = can_update
+        self.action: str | None = None
+
+        self.book = wx.Listbook(self, style=wx.LB_LEFT)
+        self.pages: list[Page] = []
+
+        for page, label in (
+            (GeneralPage(self.book), _("General")),
+            (FilesPage(self.book), _("Files")),
+            (FormatsPage(self.book, self), _("Formats")),
+            (SubtitlesPage(self.book), _("Subtitles and playlists")),
+            (NetworkPage(self.book), _("Network and account")),
+            (AdvancedPage(self.book, self), _("Advanced")),
+        ):
+            self.pages.append(page)
+            self.book.AddPage(page, label)
+            page.load(opt_manager.options)
+
+        reset_button = wx.Button(self, label=_("Restore defaults"))
+        reset_button.SetToolTip(_("Restore the options of this page"))
+        reset_button.Bind(wx.EVT_BUTTON, self._on_reset)
+        # Don't use the stock labels, they follow the language of the system
+        ok_button = wx.Button(self, wx.ID_OK, _("OK"))
+        ok_button.SetDefault()
+        ok_button.Bind(wx.EVT_BUTTON, lambda _event: self.accept())
+
+        dialog_buttons = wx.StdDialogButtonSizer()
+        dialog_buttons.AddButton(ok_button)
+        dialog_buttons.AddButton(wx.Button(self, wx.ID_CANCEL, _("Cancel")))
+        dialog_buttons.Realize()
+
+        buttons = wx.BoxSizer(wx.HORIZONTAL)
+        buttons.Add(reset_button, 0, wx.ALIGN_CENTER_VERTICAL)
+        buttons.AddStretchSpacer(1)
+        buttons.Add(dialog_buttons, 0, wx.ALIGN_CENTER_VERTICAL)
+
+        sizer = wx.BoxSizer(wx.VERTICAL)
+        sizer.Add(self.book, 1, wx.EXPAND | wx.ALL, self.FromDIP(MEDIUM))
+        sizer.Add(
+            buttons, 0, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.BOTTOM, self.FromDIP(LARGE)
+        )
+        self.SetSizer(sizer)
+        self.SetMinSize(self.FromDIP(wx.Size(*self.MIN_SIZE)))
+        dark_mode(self, opt_manager.options["dark_mode"])
+        self.CentreOnParent()
+
+    def accept(self, action: str | None = None) -> None:
+        """Change the options and close the dialog."""
+        for page in self.pages:
+            page.save(self.opt_manager.options)
+
+        self.action = action
+        self.EndModal(wx.ID_OK)
+
+    def reset_page(self, page: Page) -> None:
+        """Show the default values, they are applied when the dialog is accepted."""
+        options = self.opt_manager.options.copy()
+        defaults = self.opt_manager.get_default_options()
+        options.update({option: defaults[option] for option in page.options})
+        page.load(options)
+
+    def _on_reset(self, _event: wx.CommandEvent) -> None:
+        name = self.book.GetPageText(self.book.GetSelection())
+        message = _("Restore the default options of the page '{0}'?").format(name)
+
+        with MessageDialog(
+            self,
+            message,
+            _("Restore defaults"),
+            self.opt_manager.options["dark_mode"],
+        ) as dialog:
+            if dialog.ShowModal() == wx.ID_YES:
+                self.reset_page(self.pages[self.book.GetSelection()])

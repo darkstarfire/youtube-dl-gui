@@ -84,6 +84,37 @@ class TestLoadFromFile(unittest.TestCase):
             options, {**self.defaults, "main_win_size": (900, 600), "dark_mode": True}
         )
 
+    def test_migration(self):
+        """Settings without schema_version, the window had other layout."""
+        options = self.load(
+            {
+                "selected_format": "wav",
+                "audio_format": "wav",
+                "main_win_size": "740/490",
+                "opts_win_size": "640/490",
+            }
+        )
+        self.assertEqual(options["schema_version"], OptionsManager.SCHEMA_VERSION)
+        self.assertEqual(
+            (options["preset"], options["audio_format"]), ("custom", "wav")
+        )
+        self.assertEqual(options["main_win_size"], self.defaults["main_win_size"])
+
+    def test_current_version_is_not_migrated(self):
+        options = self.load(
+            {"schema_version": 2, "selected_format": "mp3", "main_win_size": "900/700"}
+        )
+        self.assertEqual(options["preset"], "best")
+        self.assertEqual(options["main_win_size"], (900, 700))
+
+    def test_newer_version_is_kept(self):
+        self.assertEqual(self.load({"schema_version": 99})["schema_version"], 99)
+
+    def test_video_format(self):
+        for value, expected in (("bv*[height<=480]+ba", None), ("", "0"), (" ", "0")):
+            options = self.load({"video_format": value})
+            self.assertEqual(options["video_format"], expected or value)
+
     def test_damaged_file(self):
         for content in (b'{"proxy": "x"', b"[]", b"null", b"\xff\xfe", b""):
             with self.subTest(content=content):

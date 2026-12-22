@@ -1,0 +1,412 @@
+"""yt-dlg module with the panels of the main window.
+
+The panels don't know each other. They receive the user actions as callbacks and
+the main window decides what to do.
+
+"""
+from __future__ import annotations
+
+from typing import Callable, Iterable
+
+import wx
+import wx.dataview as dv
+
+from .icons import get_icon
+from .labels import get_eta, get_preset_labels, get_speed, get_status, get_title
+from .models import DownloadItem, DownloadList
+from .widgets import ExtComboBox
+
+_: Callable[[str], str] = wx.GetTranslation
+
+# Spacing in DIP, always use it with FromDIP()
+SMALL, MEDIUM, LARGE, EXTRA = 4, 8, 12, 16
+
+
+class UrlDropTarget(wx.TextDropTarget):
+    """Add the dropped links in their own line."""
+
+    def __init__(self, add_text: Callable[[str], None]):
+        super().__init__()
+        self._add_text = add_text
+
+    def OnDropText(self, x: int, y: int, data: str) -> bool:
+        self._add_text(data)
+        return True
+
+
+class AddPanel(wx.Panel):
+    """Links, format and destination of the new downloads."""
+
+    MAX_RECENT_PATHS = 5
+
+    def __init__(self, parent: wx.Window, dark: bool = False):
+        super().__init__(parent)
+
+        # The hints don't work with multiline controls
+        url_label = wx.StaticText(
+            self, label=_("Paste or drop one or more links, one per line")
+        )
+        self.urls = wx.TextCtrl(
+            self,
+            size=self.FromDIP(wx.Size(-1, 72)),
+            style=wx.TE_MULTILINE | wx.TE_DONTWRAP,
+        )
+        self.urls.SetDropTarget(UrlDropTarget(self.add_text))
+        self.urls.Bind(wx.EVT_TEXT_PASTE, self._on_paste)
+
+        self.download_button = wx.Button(self, label=_("Download"))
+        self.download_button.SetBitmap(get_icon("download", dark))
+        self.download_button.SetToolTip(
+            _("Add to the queue and start") + " (Ctrl+Enter)"
+        )
+        self.download_menu_button = wx.Button(self, style=wx.BU_EXACTFIT)
+        self.download_menu_button.SetBitmap(get_icon("dropdown", dark))
+        self.download_menu_button.SetToolTip(_("More options"))
+
+        preset_label = wx.StaticText(self, label=_("Format"))
+        labels = get_preset_labels()
+        self._presets = list(labels)
+        self.preset = wx.Choice(self, choices=list(labels.values()))
+
+        path_label = wx.StaticText(self, label=_("Save to"))
+        self.path = ExtComboBox(self, self.MAX_RECENT_PATHS, style=wx.CB_READONLY)
+        # The width depends on the longest path, let the sizer decide
+        self.path.SetMinSize(self.FromDIP(wx.Size(120, -1)))
+        self.browse_button = wx.Button(self, label="...", style=wx.BU_EXACTFIT)
+        self.browse_button.SetToolTip(_("Choose Directory"))
+        self.open_button = wx.Button(self, label=_("Open"))
+        self.open_button.SetBitmap(get_icon("folder", dark))
+
+        small, medium = self.FromDIP(SMALL), self.FromDIP(MEDIUM)
+        center = wx.ALIGN_CENTER_VERTICAL
+
+        buttons = wx.BoxSizer(wx.HORIZONTAL)
+        buttons.Add(self.download_button, 1, wx.EXPAND)
+        buttons.Add(self.download_menu_button, 0, wx.EXPAND)
+
+        url_row = wx.BoxSizer(wx.HORIZONTAL)
+        url_row.Add(self.urls, 1, wx.EXPAND | wx.RIGHT, medium)
+        url_row.Add(buttons, 0, wx.EXPAND)
+
+        options_row = wx.BoxSizer(wx.HORIZONTAL)
+        options_row.Add(preset_label, 0, center | wx.RIGHT, small)
+        options_row.Add(self.preset, 0, center | wx.RIGHT, self.FromDIP(EXTRA))
+        options_row.Add(path_label, 0, center | wx.RIGHT, small)
+        options_row.Add(self.path, 1, center | wx.RIGHT, small)
+        options_row.Add(self.browse_button, 0, center | wx.RIGHT, small)
+        options_row.Add(self.open_button, 0, center)
+
+        sizer = wx.BoxSizer(wx.VERTICAL)
+        sizer.Add(url_label, 0, wx.BOTTOM, small)
+        sizer.Add(url_row, 0, wx.EXPAND | wx.BOTTOM, medium)
+        sizer.Add(options_row, 0, wx.EXPAND)
+        self.SetSizer(sizer)
+
+    def get_urls(self) -> list[str]:
+        lines = (line.strip() for line in self.urls.GetValue().splitlines())
+        return [line for line in lines if line]
+
+    def add_text(self, text: str) -> None:
+        """Insert the text at the end, in a new line."""
+        value = self.urls.GetValue()
+        separator = "\n" if value and not value.endswith("\n") else ""
+        self.urls.AppendText(f"{separator}{text.strip()}\n")
+
+    def get_preset(self) -> str:
+        return self._presets[self.preset.GetSelection()]
+
+    def set_preset(self, preset: str) -> None:
+        self.preset.SetSelection(self._presets.index(preset))
+
+    def _on_paste(self, event: wx.CommandEvent) -> None:
+        """Add a new line after the pasted links."""
+        data = wx.TextDataObject()
+        has_text = False
+
+        if wx.TheClipboard.Open():
+            has_text = wx.TheClipboard.GetData(data)
+            wx.TheClipboard.Close()
+
+        if has_text and data.GetText().strip():
+            self.urls.WriteText(data.GetText().strip() + "\n")
+        else:
+            event.Skip()
+
+
+class QueueModel(dv.DataViewIndexListModel):
+    """Model with a snapshot of the sequence of a DownloadList."""
+
+    TITLE, PROGRESS, SPEED, ETA, STATUS = range(5)
+    GETTERS: tuple[Callable[[DownloadItem], str | int], ...] = (
+        get_title,
+        lambda item: int(item.progress),
+        get_speed,
+        get_eta,
+        get_status,
+    )
+
+    def __init__(self, downloads: DownloadList):
+        super().__init__(0)
+        self._downloads = downloads
+        self.items: list[DownloadItem] = []
+
+    def GetColumnType(self, col: int) -> str:
+        return "long" if col == self.PROGRESS else "string"
+
+    def GetColumnCount(self) -> int:
+        return len(self.GETTERS)
+
+    def GetCount(self) -> int:
+        return len(self.items)
+
+    def GetValueByRow(self, row: int, col: int) -> str | int:
+        return self.GETTERS[col](self.items[row])
+
+    def SetValueByRow(self, value, row: int, col: int) -> bool:
+        return False
+
+    def sync(self) -> bool:
+        """Copy the sequence of the DownloadList.
+
+        Returns:
+            False if the view has lost its selection.
+
+        """
+        old, new = self.items, self._downloads.get_items()
+        self.items = new
+
+        if new[: len(old)] == old:
+            for _row in range(len(old), len(new)):
+                self.RowAppended()
+            return True
+
+        new_ids = {item.object_id for item in new}
+        removed = [row for row, item in enumerate(old) if item.object_id not in new_ids]
+
+        if [item for item in old if item.object_id in new_ids] == new:
+            self.RowsDeleted(removed)
+            return True
+
+        self.Reset(len(new))
+        return False
+
+    def update(self, object_ids: Iterable[int]) -> None:
+        """Refresh the rows of the given items."""
+        for row, item in enumerate(self.items):
+            if item.object_id in object_ids:
+                self.RowChanged(row)
+
+
+class QueuePanel(wx.Panel):
+    """Table of downloads and details of the selected one."""
+
+    # Width in DIP, the title uses the remaining space
+    WIDTHS = {
+        QueueModel.PROGRESS: 130,
+        QueueModel.SPEED: 95,
+        QueueModel.ETA: 80,
+        QueueModel.STATUS: 170,
+    }
+    MIN_TITLE_WIDTH = 120
+
+    def __init__(self, parent: wx.Window, downloads: DownloadList, dark: bool = False):
+        super().__init__(parent)
+
+        self.view = dv.DataViewCtrl(self, style=dv.DV_MULTIPLE | dv.DV_ROW_LINES)
+        self.model = QueueModel(downloads)
+        self.view.AssociateModel(self.model)
+
+        labels = (_("Title"), _("Progress"), _("Speed"), _("ETA"), _("Status"))
+        for column, label in enumerate(labels):
+            if column == QueueModel.PROGRESS:
+                renderer: dv.DataViewRenderer = dv.DataViewProgressRenderer()
+            else:
+                renderer = dv.DataViewTextRenderer()
+                if column == QueueModel.TITLE:
+                    renderer.EnableEllipsize(wx.ELLIPSIZE_MIDDLE)
+
+            self.view.AppendColumn(
+                dv.DataViewColumn(
+                    label,
+                    renderer,
+                    column,
+                    width=self.FromDIP(self.WIDTHS.get(column, self.MIN_TITLE_WIDTH)),
+                    align=wx.ALIGN_LEFT,
+                    flags=dv.DATAVIEW_COL_RESIZABLE,
+                )
+            )
+
+        self.empty_text = wx.StaticText(
+            self,
+            label=_("Paste a link above and press Download to start"),
+            style=wx.ALIGN_CENTER_HORIZONTAL,
+        )
+
+        self.detail = wx.Panel(self)
+        self.detail_text = wx.TextCtrl(
+            self.detail,
+            size=self.FromDIP(wx.Size(-1, 52)),
+            style=wx.TE_MULTILINE | wx.TE_READONLY,
+        )
+        self.retry_button = wx.Button(self.detail, label=_("Try again"))
+        self.retry_button.SetBitmap(get_icon("retry", dark))
+        self.log_button = wx.Button(self.detail, label=_("Log"))
+        self.log_button.SetBitmap(get_icon("log", dark))
+
+        medium = self.FromDIP(MEDIUM)
+        detail_sizer = wx.BoxSizer(wx.HORIZONTAL)
+        detail_sizer.Add(self.detail_text, 1, wx.EXPAND | wx.RIGHT, medium)
+        detail_sizer.Add(
+            self.retry_button, 0, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, medium
+        )
+        detail_sizer.Add(self.log_button, 0, wx.ALIGN_CENTER_VERTICAL)
+        self.detail.SetSizer(detail_sizer)
+
+        sizer = wx.BoxSizer(wx.VERTICAL)
+        sizer.Add(self.view, 1, wx.EXPAND)
+        sizer.AddStretchSpacer(1)
+        sizer.Add(self.empty_text, 0, wx.ALIGN_CENTER_HORIZONTAL)
+        sizer.AddStretchSpacer(1)
+        sizer.Add(self.detail, 0, wx.EXPAND | wx.TOP, medium)
+        self.SetSizer(sizer)
+
+        self.view.Bind(wx.EVT_SIZE, self._on_size)
+        self.sync()
+
+    def _on_size(self, event: wx.SizeEvent) -> None:
+        event.Skip()
+        # Don't read the width of the last column, GTK gives it the unused space
+        used = self.FromDIP(self.WIDTHS[QueueModel.STATUS]) + sum(
+            self.view.GetColumn(column).GetWidth() or self.FromDIP(width)
+            for column, width in self.WIDTHS.items()
+            if column != QueueModel.STATUS
+        )
+        # Leave some space for the vertical scrollbar
+        width = event.GetSize().width - used - self.FromDIP(EXTRA)
+        self.view.GetColumn(QueueModel.TITLE).SetWidth(
+            max(width, self.FromDIP(self.MIN_TITLE_WIDTH))
+        )
+
+    def get_selection(self) -> list[DownloadItem]:
+        """Return the selected items in the order of the queue."""
+        rows = sorted(self.model.GetRow(item) for item in self.view.GetSelections())
+        return [
+            self.model.items[row] for row in rows if 0 <= row < len(self.model.items)
+        ]
+
+    def select(self, object_ids: Iterable[int]) -> None:
+        self.view.UnselectAll()
+
+        for row, item in enumerate(self.model.items):
+            if item.object_id in object_ids:
+                self.view.Select(self.model.GetItem(row))
+
+    def sync(self) -> None:
+        """Show the current sequence of the queue."""
+        selected = {item.object_id for item in self.get_selection()}
+
+        if not self.model.sync():
+            self.select(selected)
+
+        sizer = self.GetSizer()
+        is_empty = not self.model.items
+        sizer.Show(0, not is_empty)
+        for index in (1, 2, 3):
+            sizer.Show(index, is_empty)
+        self.update_detail()
+
+    def update(self, object_ids: Iterable[int]) -> None:
+        self.model.update(object_ids)
+        self.update_detail()
+
+    def update_detail(self) -> None:
+        """Show the detail only for one item with a message."""
+        selection = self.get_selection()
+        message = selection[0].error_message if len(selection) == 1 else ""
+
+        if message:
+            # Don't lose the selection of the text
+            if message != self.detail_text.GetValue():
+                self.detail_text.SetValue(message)
+            self.retry_button.Enable(selection[0].state.is_finished)
+
+        self.GetSizer().Show(self.detail, bool(message))
+        self.Layout()
+
+
+class ActionBar(wx.Panel):
+    """Actions for the selected downloads."""
+
+    def __init__(self, parent: wx.Window, dark: bool = False):
+        super().__init__(parent)
+
+        self._pause_icons = {
+            False: get_icon("pause", dark),
+            True: get_icon("play", dark),
+        }
+        self._can_resume: bool | None = None
+
+        self.pause = self._create_button(_("Pause"), "pause", dark)
+        self.cancel = self._create_button(_("Cancel"), "cancel", dark)
+        self.remove = self._create_button(_("Remove"), "remove", dark)
+        self.open_file = self._create_button(_("Open file"), "open", dark)
+        self.clear = self._create_button(_("Clear completed"), "clear", dark)
+        self.more = self._create_button("", "more", dark)
+        self.more.SetToolTip(_("More actions"))
+
+        sizer = wx.BoxSizer(wx.HORIZONTAL)
+        for button in (self.pause, self.cancel, self.remove, self.open_file):
+            sizer.Add(button, 0, wx.RIGHT, self.FromDIP(SMALL))
+        sizer.AddStretchSpacer(1)
+        sizer.Add(self.clear, 0, wx.RIGHT, self.FromDIP(SMALL))
+        sizer.Add(self.more, 0, wx.EXPAND)
+        self.SetSizer(sizer)
+
+    def _create_button(self, label: str, icon: str, dark: bool) -> wx.Button:
+        button = wx.Button(self, label=label, style=0 if label else wx.BU_EXACTFIT)
+        button.SetBitmap(get_icon(icon, dark))
+        return button
+
+    def set_can_resume(self, can_resume: bool) -> None:
+        """Change the function of the pause button."""
+        if can_resume != self._can_resume:
+            self._can_resume = can_resume
+            self.pause.SetLabel(_("Resume") if can_resume else _("Pause"))
+            self.pause.SetBitmap(self._pause_icons[can_resume])
+            self.Layout()
+
+
+class Footer(wx.Panel):
+    """Summary of the queue and global actions."""
+
+    def __init__(self, parent: wx.Window, dark: bool = False):
+        super().__init__(parent)
+
+        self._icons = {False: get_icon("play", dark), True: get_icon("stop", dark)}
+        self._is_running: bool | None = None
+
+        self.text = wx.StaticText(self, style=wx.ST_ELLIPSIZE_END | wx.ST_NO_AUTORESIZE)
+        self.run = wx.Button(self)
+        self.settings = wx.Button(self, label=_("Settings"))
+        self.settings.SetBitmap(get_icon("settings", dark))
+
+        sizer = wx.BoxSizer(wx.HORIZONTAL)
+        sizer.Add(
+            self.text, 1, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, self.FromDIP(MEDIUM)
+        )
+        sizer.Add(self.run, 0, wx.RIGHT, self.FromDIP(SMALL))
+        sizer.Add(self.settings, 0)
+        self.SetSizer(sizer)
+        self.set_running(False)
+
+    def set_text(self, text: str) -> None:
+        if text != self.text.GetLabel():
+            self.text.SetLabel(text)
+            self.text.SetToolTip(text)
+
+    def set_running(self, is_running: bool) -> None:
+        if is_running != self._is_running:
+            self._is_running = is_running
+            self.run.SetLabel(_("Stop all") if is_running else _("Start queue"))
+            self.run.SetBitmap(self._icons[is_running])
+            self.Layout()

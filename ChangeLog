@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/en/1.0.0/)
 ## [Unreleased]
 
 ### Added
+- New main window: links, format presets and destination in the same place, actions for the selected downloads, details of the errors and shortcuts (Ctrl+Enter, Delete, Ctrl+,)
+- Cancel a single download
+- Preferences grouped by category with the location of FFmpeg, the number of simultaneous downloads and a preview of the filename
+- Notices for the missing CLI Backend and FFmpeg
+- System notification when the queue ends
 - Install a static FFmpeg when it is missing (Windows, Linux and macOS)
 - Add support to CLI Backend (youtube-dl/yt-dlp)
 - Add initial support to Dark Theme.
@@ -18,6 +23,7 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/en/1.0.0/)
 - Release for Python 3.8.3
 
 ### Fixed
+- Keep the subtitles language when it is Polish, Albanian or Chinese
 - Verify the SHA256 of the CLI Backend and keep the current one if the update fails
 - Downloads are no longer reported as finished when the CLI Backend is missing or crashes
 - Post processing status and final filename with yt-dlp
@@ -39,6 +45,11 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/en/1.0.0/)
 - Fix issue where the cmd tools could not be executed because of permision issues on Linux
 
 ### Changed
+- Require wxPython 4.2.0 or newer (SVG icons)
+- The presets replace the list of video and audio formats. The previous selection is converted to a preset or to the custom format
+- The Linux and macOS windows follow the theme of the system, the dark theme option is only for Windows
+- "Restore defaults" only changes the current page of the preferences, after a confirmation
+- The threads of the backend don't depend on wxPython
 - Migration to Python 3.*
 - Update requirements.txt
 - README.md
