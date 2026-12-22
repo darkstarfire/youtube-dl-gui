@@ -132,6 +132,21 @@ class TestMainFrame(OptionsTestCase):
         self.assertTrue(panel.view.IsShown())
         self.assertFalse(panel.empty_text.IsShown())
 
+    def test_download_buttons_size(self):
+        """Half of the height of the links and centered with them."""
+        panel = self.window.add_panel
+        self.window.Layout()
+        panel.Layout()
+        urls = panel.urls.GetRect()
+
+        for button in (panel.download_button, panel.download_menu_button):
+            rect = button.GetRect()
+            height = max(urls.height // 2, panel.download_button.GetBestSize().height)
+            self.assertAlmostEqual(rect.height, height, delta=1)
+            self.assertAlmostEqual(
+                rect.y + rect.height / 2, urls.y + urls.height / 2, delta=1
+            )
+
     def test_only_add(self):
         self.window.add_panel.add_text("a")
         self.window._download(start=False)

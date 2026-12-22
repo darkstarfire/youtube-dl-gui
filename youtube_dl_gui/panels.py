@@ -55,6 +55,8 @@ class AddPanel(wx.Panel):
     """Links, format and destination of the new downloads."""
 
     MAX_RECENT_PATHS = 5
+    # Height in DIP of the list of links
+    URLS_HEIGHT = 72
 
     def __init__(self, parent: wx.Window, dark: bool = False):
         super().__init__(parent)
@@ -65,7 +67,7 @@ class AddPanel(wx.Panel):
         )
         self.urls = wx.TextCtrl(
             self,
-            size=self.FromDIP(wx.Size(-1, 72)),
+            size=self.FromDIP(wx.Size(-1, self.URLS_HEIGHT)),
             style=wx.TE_MULTILINE | wx.TE_DONTWRAP,
         )
         self.urls.SetDropTarget(UrlDropTarget(self.add_text))
@@ -97,13 +99,15 @@ class AddPanel(wx.Panel):
         small, medium = self.FromDIP(SMALL), self.FromDIP(MEDIUM)
         center = wx.ALIGN_CENTER_VERTICAL
 
+        # Half of the height of the links, a larger font can need more
         buttons = wx.BoxSizer(wx.HORIZONTAL)
+        buttons.SetMinSize(self.FromDIP(wx.Size(-1, self.URLS_HEIGHT // 2)))
         buttons.Add(self.download_button, 1, wx.EXPAND)
         buttons.Add(self.download_menu_button, 0, wx.EXPAND)
 
         url_row = wx.BoxSizer(wx.HORIZONTAL)
         url_row.Add(self.urls, 1, wx.EXPAND | wx.RIGHT, medium)
-        url_row.Add(buttons, 0, wx.EXPAND)
+        url_row.Add(buttons, 0, center)
 
         options_row = wx.BoxSizer(wx.HORIZONTAL)
         options_row.Add(preset_label, 0, center | wx.RIGHT, small)
