@@ -8,6 +8,10 @@ set -e
 PYTHON_VERSION=3.10
 PYINSTALLER_VERSION=5.13.0
 
+# AlmaLinux 8 changed the key of its packages in 2024, the image has the old one
+# https://almalinux.org/blog/2023-12-20-almalinux-8-key-update/
+rpm --import https://repo.almalinux.org/almalinux/RPM-GPG-KEY-AlmaLinux-8
+
 # libpng16
 curl -L -O -C - https://downloads.sourceforge.net/project/libpng/libpng16/1.6.40/libpng-1.6.40.tar.gz
 tar -xzf libpng-1.6.40.tar.gz
