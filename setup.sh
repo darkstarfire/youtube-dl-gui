@@ -63,7 +63,8 @@ rm -rf /var/cache/yum
 
 pyenv virtualenv ${PYTHON_VERSION}.12 venv310
 pyenv local venv310
-pyenv exec python -m pip install --upgrade pip six setuptools wheel
+# PyInstaller 5 needs pkg_resources, setuptools 81 or later may not have it
+pyenv exec python -m pip install --upgrade pip six "setuptools<81" wheel
 
 curl -L -O -C - https://extras.wxpython.org/wxPython4/extras/linux/gtk3/ubuntu-20.04/wxPython-4.2.1-cp310-cp310-linux_x86_64.whl
 pyenv exec pip install wxPython-4.2.1-cp310-cp310-linux_x86_64.whl
