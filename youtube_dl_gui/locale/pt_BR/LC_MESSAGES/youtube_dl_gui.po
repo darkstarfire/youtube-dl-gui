@@ -896,8 +896,8 @@ msgid "Appearance"
 msgstr "Aparência"
 
 #: youtube_dl_gui/optionsframe.py
-msgid "These changes take effect after a restart"
-msgstr "Estas mudanças valem depois de reiniciar"
+msgid "The language changes after a restart"
+msgstr "O idioma muda depois de reiniciar"
 
 #: youtube_dl_gui/optionsframe.py
 msgid "Confirmations"
@@ -1202,3 +1202,15 @@ msgstr "Remover este link"
 #: youtube_dl_gui/panels.py
 msgid "Loading preview..."
 msgstr "Carregando prévia..."
+
+#: youtube_dl_gui/panels.py
+msgid "Switch to the light theme"
+msgstr "Mudar para o tema claro"
+
+#: youtube_dl_gui/panels.py
+msgid "Switch to the dark theme"
+msgstr "Mudar para o tema escuro"
+
+#: youtube_dl_gui/mainframe.py
+msgid "Unable to save the settings: {0}"
+msgstr "Não foi possível salvar as configurações: {0}"

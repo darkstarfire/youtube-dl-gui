@@ -18,6 +18,16 @@ from .info import (
 from .version import __version__
 
 if sys.platform == "linux":
+    if getattr(sys, "frozen", False):
+        # PyInstaller adds its temporary directory, that is only for yt-dlg. The other
+        # programs (file manager, browser, CLI Backend...) need their own libraries
+        _library_path = os.environ.pop("LD_LIBRARY_PATH_ORIG", None)
+
+        if _library_path is None:
+            os.environ.pop("LD_LIBRARY_PATH", None)
+        else:
+            os.environ["LD_LIBRARY_PATH"] = _library_path
+
     if os.environ.get("WAYLAND_DISPLAY"):
         # The user can select the native backend with GDK_BACKEND=wayland
         os.environ.setdefault("GDK_BACKEND", "x11")

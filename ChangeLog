@@ -9,6 +9,9 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/en/1.0.0/)
 - Preview of the links with their title, duration and thumbnail
 - Presets for videos compatible with Android (720p) and with computers (1080p)
 - Select the theme: system, light or dark
+- Change the theme without a restart, there is a button in the main window to switch between light and dark
+- Draw all the icons with code, they don't depend on the icon theme of the system
+- Icons for the status of the downloads
 - Use Node, QuickJS or Bun with yt-dlp when Deno is not installed, some formats of YouTube need a JavaScript runtime
 - New main window: links, format presets and destination in the same place, actions for the selected downloads, details of the errors and shortcuts (Ctrl+Enter, Delete, Ctrl+,)
 - Cancel a single download
@@ -27,6 +30,7 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/en/1.0.0/)
 - Release for Python 3.8.3
 
 ### Fixed
+- The Linux executable no longer shares its libraries with the programs that it opens, and the window does not wait for them
 - Show the translations when the system does not have the locale of the selected language
 - Translate the errors of yt-dlg and complete the German and Russian translations
 - Texts cut in the preferences and in the columns of the queue with long translations

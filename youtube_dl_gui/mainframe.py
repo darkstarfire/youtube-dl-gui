@@ -12,7 +12,13 @@ import wx.dataview
 from pubsub import pub as Publisher
 
 from .controller import EVENT_TOPIC, ITEMS_TOPIC, LIST_TOPIC, QueueController
-from .darktheme import dark_mode
+from .darktheme import (
+    apply_theme,
+    can_change_theme,
+    dark_mode,
+    is_dark,
+    refresh_widgets,
+)
 from .events import (
     Component,
     Event,
@@ -52,6 +58,7 @@ from .presets import needs_ffmpeg
 from .utils import (
     IS_WINDOWS,
     THEME_DARK,
+    THEME_LIGHT,
     build_command,
     get_icon_file,
     get_time,
@@ -99,7 +106,7 @@ class MainFrame(wx.Frame):
         self.controller = QueueController(opt_manager, log_manager)
         self.app_icon: wx.Icon | None = None
 
-        self._dark_mode: bool = opt_manager.options["theme"] == THEME_DARK
+        self._dark_mode: bool = is_dark(opt_manager.options["theme"])
         # Ask for the FFmpeg download only once in this session
         self._ffmpeg_asked = False
         # Replaces the summary of the queue until the next change
@@ -122,6 +129,7 @@ class MainFrame(wx.Frame):
         )
         self.action_bar = ActionBar(self._panel, self._dark_mode)
         self.footer = Footer(self._panel, self._dark_mode)
+        self.footer.theme.Enable(can_change_theme())
 
         self._set_layout()
         self._bind_events()
@@ -173,6 +181,7 @@ class MainFrame(wx.Frame):
             (actions.clear, self.controller.remove_completed),
             (actions.more, lambda: self._show_item_menu(actions.more)),
             (self.footer.run, self._toggle_queue),
+            (self.footer.theme, self._toggle_theme),
             (self.footer.settings, self._show_settings_menu),
         ):
             button.Bind(wx.EVT_BUTTON, lambda _event, handler=handler: handler())
@@ -193,6 +202,7 @@ class MainFrame(wx.Frame):
 
         self.Bind(wx.EVT_CHAR_HOOK, self._on_key)
         self.Bind(wx.EVT_CLOSE, self._on_close)
+        self.Bind(wx.EVT_SYS_COLOUR_CHANGED, self._on_system_colours)
         self.Bind(wx.EVT_TIMER, self._on_message_timer, self._message_timer)
 
     def load_options(self) -> None:
@@ -201,6 +211,51 @@ class MainFrame(wx.Frame):
         self.add_panel.path.LoadMultiple(options["save_path_dirs"])
         self.add_panel.path.SetValue(options["save_path"])
         self.add_panel.set_preset(options["preset"])
+
+    # Theme
+
+    def set_theme(self, theme: str) -> None:
+        """Change the theme of the open windows."""
+        self.opt_manager.options["theme"] = theme
+        apply_theme(wx.GetApp(), theme)
+        self._refresh_theme()
+
+    def _toggle_theme(self) -> None:
+        """Select the opposite of the visible theme, even if it's the system one."""
+        self.set_theme(THEME_LIGHT if self._dark_mode else THEME_DARK)
+
+        try:
+            self.opt_manager.save_to_file()
+        except OSError as error:
+            self._show_error(
+                _("Unable to save the settings: {0}").format(error.strerror or error)
+            )
+
+    def _refresh_theme(self) -> None:
+        self._dark_mode = is_dark(self.opt_manager.options["theme"])
+
+        for panel in (self.add_panel, self.queue_panel, self.action_bar, self.footer):
+            panel.set_dark(self._dark_mode)
+
+        # The dialogs and the log are children of this window
+        windows = [
+            child
+            for child in self.GetChildren()
+            if isinstance(child, wx.TopLevelWindow)
+        ]
+        for window in (self._panel, *windows):
+            dark_mode(window, self._dark_mode)
+            refresh_widgets(window)
+
+    def _on_system_colours(self, event: wx.SysColourChangedEvent) -> None:
+        event.Skip()
+        # The widgets have not changed yet
+        wx.CallLater(1, self._follow_system_theme)
+
+    def _follow_system_theme(self) -> None:
+        # The window can be closed before this call
+        if self and self._dark_mode != is_dark(self.opt_manager.options["theme"]):
+            self._refresh_theme()
 
     # Add panel
 
@@ -647,6 +702,9 @@ class MainFrame(wx.Frame):
             notification = wx.adv.NotificationMessage(
                 __appname__, f"{_('Downloads completed')}\n{self._message}", self
             )
+            if self.app_icon is not None:
+                notification.SetIcon(self.app_icon)
+
             notification.Show()
 
     def _shutdown(self) -> None:
@@ -679,6 +737,8 @@ class MainFrame(wx.Frame):
                     "backend",
                     _("Failed to locate CLI Backend and updates are disabled"),
                     wx.ICON_ERROR,
+                    # Without buttons wx adds one with an icon of the system
+                    (_("Close"), self._dismiss_notice),
                 )
             else:
                 self._show_notice(
@@ -734,7 +794,12 @@ class MainFrame(wx.Frame):
             self.info_bar.AddButton(button_id, label)
             self._notice_handlers[button_id] = handler
 
-        self.info_bar.ShowMessage(message, icon)
+        # GTK uses it only for the colour, other systems show their own icon
+        self.info_bar.ShowMessage(
+            message, icon if "gtk3" in wx.PlatformInfo else wx.ICON_NONE
+        )
+        # The buttons are new
+        dark_mode(self.info_bar, self._dark_mode)
 
     def _dismiss_notice(self) -> None:
         for button_id in self._notice_handlers:
@@ -763,6 +828,7 @@ class MainFrame(wx.Frame):
 
     def show_preferences(self) -> None:
         controller = self.controller
+        theme = self.opt_manager.options["theme"]
 
         with PreferencesDialog(
             self,
@@ -776,6 +842,9 @@ class MainFrame(wx.Frame):
             action = dialog.action
 
         if accepted:
+            if self.opt_manager.options["theme"] != theme:
+                self.set_theme(self.opt_manager.options["theme"])
+
             self.load_options()
             self._notice = ""
             controller.check_requirements()
@@ -791,6 +860,7 @@ class MainFrame(wx.Frame):
         else:
             log_window = LogGUI(self)
             log_window.load(self.log_manager.log_file)
+            dark_mode(log_window, self._dark_mode)
             log_window.Show()
 
     def _show_about(self) -> None:

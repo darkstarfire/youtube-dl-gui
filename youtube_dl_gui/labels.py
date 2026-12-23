@@ -46,15 +46,7 @@ def get_result_labels() -> dict[DownloadResult, str]:
 def get_status(item: DownloadItem) -> str:
     """Return the text for the status column."""
     result = get_result_labels().get(item.result)
-    label = result if result and item.state.is_finished else get_state_label(item.state)
-
-    if item.state is DownloadState.FAILED:
-        label = f"\u2715 {label}"
-    elif item.state is DownloadState.COMPLETED:
-        symbol = "!" if item.result is DownloadResult.WARNING else "\u2713"
-        label = f"{symbol} {label}"
-
-    return label
+    return result if result and item.state.is_finished else get_state_label(item.state)
 
 
 def get_title(item: DownloadItem) -> str:

@@ -6,16 +6,18 @@ from typing import TYPE_CHECKING, Any, Callable
 
 import wx
 import wx.adv
+import wx.dataview as dv
 
-from .darktheme import can_change_theme, dark_mode
+from .darktheme import can_change_theme, dark_mode, is_dark
 from .events import RequirementsChecked
 from .ffmpegmanager import FFMPEG_BIN, get_install_size
 from .flagart import catalog
 from .formats import AUDIO_FORMATS, OUTPUT_FORMATS
+from .icons import get_spacer
 from .labels import get_preset_labels, get_theme_labels
 from .panels import EXTRA, LARGE, MEDIUM, SMALL, show_menu_below
 from .parsers import preview_filename
-from .utils import IS_WINDOWS, THEME_DARK, YOUTUBEDL_BIN, YTDLP_BIN, open_file
+from .utils import IS_WINDOWS, YOUTUBEDL_BIN, YTDLP_BIN, open_file
 from .widgets import MessageDialog
 
 if TYPE_CHECKING:
@@ -200,10 +202,10 @@ class GeneralPage(Page):
 
         self.add_section(_("Appearance"))
         self.add_row(_("Language"), self._create_language(languages))
+        self.add_note(_("The language changes after a restart"))
         self.theme = self.create_choice("theme", get_theme_labels())
         self.theme.Enable(can_change_theme())
         self.add_row(_("Theme"), self.theme)
-        self.add_note(_("These changes take effect after a restart"))
 
         self.add_section(_("Confirmations"))
         self.add_check("confirm_exit", _("Confirm on exit"))
@@ -539,6 +541,34 @@ class AdvancedPage(Page):
             )
 
 
+class CategoryList(dv.DataViewListCtrl):
+    """Names of the pages, aligned to the left.
+
+    The list of a wx.Listbook centers them, and with wxPython 4.2 it does not change
+    its colours with the theme.
+
+    """
+
+    # In DIP
+    ROW_HEIGHT = 30
+
+    def __init__(self, parent: wx.Window, labels: list[str]):
+        super().__init__(parent, style=dv.DV_SINGLE | dv.DV_NO_HEADER)
+        self.SetRowHeight(self.FromDIP(self.ROW_HEIGHT))
+        width = max(self.GetTextExtent(label).width for label in labels)
+        width += self.FromDIP(EXTRA + LARGE)
+        self.AppendIconTextColumn("", width=width, align=wx.ALIGN_LEFT)
+
+        # GTK ignores the height of the rows, but it leaves space for the image
+        spacer = get_spacer(SMALL, self.ROW_HEIGHT - SMALL)
+
+        for label in labels:
+            self.AppendItem([dv.DataViewIconText(label, spacer)])
+
+        # The borders and the space that some systems leave at the sides
+        self.SetMinSize(wx.Size(width + self.FromDIP(MEDIUM), -1))
+
+
 class PreferencesDialog(wx.Dialog):
     """Preferences grouped by category.
 
@@ -573,7 +603,7 @@ class PreferencesDialog(wx.Dialog):
         self.can_update = can_update
         self.action: str | None = None
 
-        self.book = wx.Listbook(self, style=wx.LB_LEFT)
+        self.book = wx.Simplebook(self)
         self.pages: list[Page] = []
 
         for page, label in (
@@ -587,6 +617,14 @@ class PreferencesDialog(wx.Dialog):
             self.pages.append(page)
             self.book.AddPage(page, label)
             page.load(opt_manager.options)
+
+        self.categories = CategoryList(
+            self,
+            [self.book.GetPageText(index) for index in range(len(self.pages))],
+        )
+        self.categories.SelectRow(0)
+        self.categories.Bind(dv.EVT_DATAVIEW_SELECTION_CHANGED, self._on_category)
+        self.categories.SetFocus()
 
         reset_button = wx.Button(self, label=_("Restore defaults"))
         reset_button.SetToolTip(_("Restore the options of this page"))
@@ -607,13 +645,16 @@ class PreferencesDialog(wx.Dialog):
         buttons.Add(dialog_buttons, 0, wx.ALIGN_CENTER_VERTICAL)
 
         sizer = wx.BoxSizer(wx.VERTICAL)
-        sizer.Add(self.book, 1, wx.EXPAND | wx.ALL, self.FromDIP(MEDIUM))
+        content = wx.BoxSizer(wx.HORIZONTAL)
+        content.Add(self.categories, 0, wx.EXPAND | wx.RIGHT, self.FromDIP(SMALL))
+        content.Add(self.book, 1, wx.EXPAND)
+        sizer.Add(content, 1, wx.EXPAND | wx.ALL, self.FromDIP(MEDIUM))
         sizer.Add(
             buttons, 0, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.BOTTOM, self.FromDIP(LARGE)
         )
         self.SetSizer(sizer)
         self._set_min_size()
-        dark_mode(self, opt_manager.options["theme"] == THEME_DARK)
+        dark_mode(self, is_dark(opt_manager.options["theme"]))
         self.CentreOnParent()
 
     def _set_min_size(self) -> None:
@@ -621,7 +662,7 @@ class PreferencesDialog(wx.Dialog):
         page_width = max(page.align_labels() for page in self.pages)
         # The pages also have a vertical scrollbar
         scrollbar = max(wx.SystemSettings.GetMetric(wx.SYS_VSCROLL_X, self), 0)
-        list_width = self.book.GetListView().GetBestSize().width
+        list_width = self.categories.GetMinSize().width
         width = page_width + scrollbar + list_width + self.FromDIP(EXTRA + LARGE)
 
         min_size = self.FromDIP(wx.Size(*self.MIN_SIZE))
@@ -632,6 +673,16 @@ class PreferencesDialog(wx.Dialog):
         size = self.GetSize()
         size.IncTo(min_size)
         self.SetSize(size)
+
+    def _on_category(self, event: dv.DataViewEvent) -> None:
+        event.Skip()
+        row = self.categories.GetSelectedRow()
+
+        if row == wx.NOT_FOUND:
+            # There is always a visible page
+            self.categories.SelectRow(self.book.GetSelection())
+        elif row != self.book.GetSelection():
+            self.book.SetSelection(row)
 
     def accept(self, action: str | None = None) -> None:
         """Change the options and close the dialog."""
@@ -656,7 +707,7 @@ class PreferencesDialog(wx.Dialog):
             self,
             message,
             _("Restore defaults"),
-            self.opt_manager.options["theme"] == THEME_DARK,
+            is_dark(self.opt_manager.options["theme"]),
         ) as dialog:
             if dialog.ShowModal() == wx.ID_YES:
                 self.reset_page(self.pages[self.book.GetSelection()])

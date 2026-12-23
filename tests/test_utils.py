@@ -1,6 +1,8 @@
 """Contains test cases for the utils.py module."""
 
 import locale
+import os
+import subprocess
 import sys
 import unittest
 from pathlib import Path
@@ -192,6 +194,42 @@ class TestGetDefaultLang(unittest.TestCase):
 
 def main():
     unittest.main()
+
+
+@unittest.skipUnless(sys.platform == "linux", "Linux")
+class TestExternalPrograms(unittest.TestCase):
+    def get_library_path(self, frozen: bool, **environ: str) -> str:
+        script = (
+            f"import os, sys; sys.frozen = {frozen}; sys.path.insert(0, sys.argv[1]);"
+            "import youtube_dl_gui;"
+            "print(os.environ.get('LD_LIBRARY_PATH'), 'LD_LIBRARY_PATH_ORIG' in os.environ)"
+        )
+        env = {k: v for k, v in os.environ.items() if not k.startswith("LD_LIBRARY")}
+        return subprocess.run(
+            [sys.executable, "-c", script, str(PATH.parent)],
+            stdout=subprocess.PIPE,
+            env={**env, **environ},
+            text=True,
+            check=True,
+        ).stdout.strip()
+
+    def test_library_path(self):
+        """The programs must not use the libraries of the executable."""
+        bundle = {"LD_LIBRARY_PATH": "/tmp/_MEI"}
+        self.assertEqual(self.get_library_path(True, **bundle), "None False")
+        self.assertEqual(
+            self.get_library_path(True, LD_LIBRARY_PATH_ORIG="/opt/lib", **bundle),
+            "/opt/lib False",
+        )
+        self.assertEqual(self.get_library_path(False, **bundle), "/tmp/_MEI False")
+
+    def test_open_file_does_not_wait(self):
+        with mock.patch.object(utils.subprocess, "Popen") as popen:
+            self.assertTrue(utils.open_file(str(PATH)))
+            self.assertFalse(utils.open_file(str(PATH / "missing")))
+        popen.assert_called_once()
+        self.assertEqual(popen.call_args[0][0], ("xdg-open", str(PATH)))
+        popen.return_value.wait.assert_not_called()
 
 
 if __name__ == "__main__":

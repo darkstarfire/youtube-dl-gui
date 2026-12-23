@@ -267,11 +267,10 @@ cmdclass = {
     "no_updates": BuildNoUpdate,
 }
 
-# Add icons (*.png, *.svg) & i18n files
+# Add icons (*.png) & i18n files
 package_data = {
     youtube_dl_gui.__packagename__: [
         "data/pixmaps/*.png",
-        "data/svg/*/*.svg",
         "locale/*/LC_MESSAGES/*.mo",
     ]
 }

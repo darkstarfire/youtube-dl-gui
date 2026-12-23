@@ -11,6 +11,7 @@ import wx
 import wx.lib.masked as masked
 
 from .darktheme import DARK_BACKGROUND_COLOUR, DARK_FOREGROUND_COLOUR, dark_mode
+from .icons import DIALOG_ICON_SIZE, get_icon
 from .utils import IS_WINDOWS
 
 if TYPE_CHECKING:
@@ -23,6 +24,15 @@ _: Callable[[str], str] = wx.GetTranslation
 def crt_command_event(event: wx.PyEventBinder, event_id: int = 0) -> wx.CommandEvent:
     """Shortcut to create command events."""
     return wx.CommandEvent(event.typeId, event_id)
+
+
+def create_information_icon(
+    parent: wx.Window, dark: bool | None = None
+) -> wx.StaticBitmap:
+    """Create the icon of the dialogs with a message."""
+    return wx.StaticBitmap(
+        parent, bitmap=get_icon("INFORMATION", dark, DIALOG_ICON_SIZE)
+    )
 
 
 # noinspection PyUnresolvedReferences,PyPep8Naming
@@ -373,8 +383,7 @@ class MessageDialog(wx.Dialog):
             "no": wx.Button(self.panel, wx.ID_NO, _("No")),
         }
 
-        info_bmp = wx.ArtProvider.GetBitmap(wx.ART_INFORMATION, wx.ART_MESSAGE_BOX)
-        info_icon = wx.StaticBitmap(self.panel, wx.ID_ANY, info_bmp)
+        info_icon = create_information_icon(self.panel, _dark_mode)
 
         msg_text = wx.StaticText(self.panel, wx.ID_ANY, message)
 
@@ -430,9 +439,7 @@ class ButtonsChoiceDialog(wx.Dialog):
         # Create components
         self.panel = wx.Panel(self)
 
-        info_bmp = wx.ArtProvider.GetBitmap(wx.ART_INFORMATION, wx.ART_MESSAGE_BOX)
-
-        info_icon = wx.StaticBitmap(self.panel, wx.ID_ANY, info_bmp)
+        info_icon = create_information_icon(self.panel, _dark_mode)
         msg_text = wx.StaticText(self.panel, wx.ID_ANY, message)
 
         self.buttons["cancel"] = wx.Button(self.panel, wx.ID_CANCEL, _("Cancel"))
@@ -571,13 +578,13 @@ class ClipDialog(wx.Dialog):
 
         buttons_sizer = wx.StdDialogButtonSizer()
 
-        btn = wx.Button(self.panel, wx.ID_OK)
+        btn = wx.Button(self.panel, wx.ID_OK, _("OK"))
         btn.Bind(wx.EVT_BUTTON, self._on_close)
         btn.SetDefault()
 
         buttons_sizer.AddButton(btn)
 
-        btn = wx.Button(self.panel, wx.ID_CANCEL)
+        btn = wx.Button(self.panel, wx.ID_CANCEL, _("Cancel"))
         buttons_sizer.AddButton(btn)
         buttons_sizer.Realize()
 
@@ -655,9 +662,8 @@ class ClipDialog(wx.Dialog):
         _clip_end = int(self.clip_end.GetValue(as_wxTimeSpan=True).GetSeconds())
 
         if _clip_start > _clip_end or _clip_start == _clip_end:
-            wx.MessageBox(
-                _("Invalid timespan"), _("Warning"), wx.OK | wx.ICON_EXCLAMATION
-            )
+            # The other styles show an icon of the system
+            wx.MessageBox(_("Invalid timespan"), _("Warning"), wx.OK | wx.ICON_NONE)
             return
 
         self.EndModal(event.GetEventObject().GetId())
@@ -682,8 +688,7 @@ class ShutdownDialog(wx.Dialog):
         # Create components
         panel = wx.Panel(self)
 
-        info_bmp = wx.ArtProvider.GetBitmap(wx.ART_INFORMATION, wx.ART_MESSAGE_BOX)
-        info_icon = wx.StaticBitmap(panel, wx.ID_ANY, info_bmp)
+        info_icon = create_information_icon(panel)
 
         self.msg_text = msg_text = wx.StaticText(panel, wx.ID_ANY, self._get_message())
         ok_button = wx.Button(panel, wx.ID_OK, _("OK"))

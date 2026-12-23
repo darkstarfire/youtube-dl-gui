@@ -1,20 +1,145 @@
-"""yt-dlg module to load the SVG icons."""
-from __future__ import annotations
+"""yt-dlg module that draws all the icons of the user interface.
 
-from pathlib import Path
+The icons are SVG images written in this module, so they don't depend on the icon
+theme of the system. There are two kinds:
+
+    * Lines with a contrasting colour, for the buttons.
+    * Filled circles with a symbol, for the states and the dialogs. The symbol is
+      also visible over the background of a selected row.
+
+"""
+from __future__ import annotations
 
 import wx
 
 from .darktheme import is_dark
+from .models import DownloadItem, DownloadResult, DownloadState
 
-ICONS_PATH = Path(__file__).parent / "data" / "svg"
+# In DIP. Don't use FromDIP(), a wx.BitmapBundle is already scaled by wx
 ICON_SIZE = 18
+STATUS_ICON_SIZE = 16
+DIALOG_ICON_SIZE = 32
+
+SUN, MOON = "sun", "moon"
+
+# Colours for the light and the dark themes
+LINE_COLOURS = ("#3c4043", "#e8eaed")
+SYMBOL_COLOURS = ("#ffffff", "#202124")
+RED, GREEN, AMBER, BLUE, GREY = (
+    ("#c5221f", "#f28b82"),
+    ("#137333", "#81c995"),
+    ("#a85500", "#fdd663"),
+    ("#1967d2", "#8ab4f8"),
+    ("#5f6368", "#bdc1c6"),
+)
+
+SVG_TEMPLATE = (
+    '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" '
+    'viewBox="0 0 24 24" fill="none" stroke="{line}" stroke-width="{width}" '
+    'stroke-linecap="round" stroke-linejoin="round">{shapes}</svg>'
+)
+
+# {line} is the colour of the lines. wx does not draw the lines without length, the
+# dots have to be circles
+LINE_ICONS = {
+    "cancel": '<path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/>',
+    "clear": '<path d="M4 7h9M4 12h7M4 17h5M12.5 15.5l3 3 5-6.5"/>',
+    "download": '<path d="M12 4v10M7.5 10l4.5 4.5L16.5 10M5 19.5h14"/>',
+    "dropdown": '<path d="M7 10l5 5 5-5"/>',
+    "folder": '<path d="M3.5 18.5v-12h6l2 2.5h9v9.5z"/>',
+    "log": '<path d="M6 4h12v16H6zM9 8.5h6M9 12h6M9 15.5h4"/>',
+    "more": (
+        '<g fill="{line}" stroke="none"><circle cx="6" cy="12" r="1.8"/>'
+        '<circle cx="12" cy="12" r="1.8"/><circle cx="18" cy="12" r="1.8"/></g>'
+    ),
+    "open": '<path d="M13 5h6v6M19 5l-8.5 8.5M16.5 13.5v5.5h-11v-11h5.5"/>',
+    "pause": '<path d="M8.5 5.5v13M15.5 5.5v13"/>',
+    "play": '<path d="M7.5 5l11 7-11 7z"/>',
+    "remove": (
+        '<path d="M5 7h14M9.5 7V4.5h5V7M7 7l1 12.5h8L17 7'
+        'M10.5 10.5v5.5M13.5 10.5v5.5"/>'
+    ),
+    "retry": '<path d="M18.5 12a6.5 6.5 0 1 1-2-4.7M17.5 4v4h-4"/>',
+    "settings": (
+        '<path d="M4 7h8M17 7h3M4 17h3M12 17h8"/>'
+        '<circle cx="14.5" cy="7" r="2.5"/><circle cx="9.5" cy="17" r="2.5"/>'
+    ),
+    "stop": '<path d="M6.5 6.5h11v11h-11z"/>',
+    SUN: (
+        '<circle cx="12" cy="12" r="4"/>'
+        '<path d="M12 2.5v2.5M12 19v2.5M2.5 12h2.5M19 12h2.5'
+        'M5.3 5.3l1.8 1.8M16.9 16.9l1.8 1.8M5.3 18.7l1.8-1.8M16.9 7.1l1.8-1.8"/>'
+    ),
+    MOON: '<path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z"/>',
+}
+
+# Colours of the circle and symbol
+CIRCLE_ICONS = {
+    DownloadState.QUEUED.name: (GREY, '<path d="M12 7v5.5l3.5 2"/>'),
+    DownloadState.PREPARING.name: (
+        BLUE,
+        '<g fill="{line}" stroke="none"><circle cx="7" cy="12" r="1.7"/>'
+        '<circle cx="12" cy="12" r="1.7"/><circle cx="17" cy="12" r="1.7"/></g>',
+    ),
+    DownloadState.DOWNLOADING.name: (
+        BLUE,
+        '<path d="M12 7v9.5M8 12.5l4 4 4-4"/>',
+    ),
+    DownloadState.PROCESSING.name: (
+        BLUE,
+        '<path d="M16.5 12a4.5 4.5 0 1 1-1.4-3.2M16.5 6.5v3h-3"/>',
+    ),
+    DownloadState.PAUSED.name: (GREY, '<path d="M9.5 8v8M14.5 8v8"/>'),
+    DownloadState.COMPLETED.name: (GREEN, '<path d="M7.5 12.5l3 3 6-6.5"/>'),
+    DownloadState.FAILED.name: (RED, '<path d="M8.5 8.5l7 7M15.5 8.5l-7 7"/>'),
+    DownloadState.CANCELLED.name: (GREY, '<path d="M7.5 12h9"/>'),
+    "WARNING": (
+        AMBER,
+        '<path d="M12 6.5v6.5"/>'
+        '<circle cx="12" cy="17" r="1.5" fill="{line}" stroke="none"/>',
+    ),
+    "INFORMATION": (
+        BLUE,
+        '<path d="M12 11v6.5"/>'
+        '<circle cx="12" cy="7" r="1.5" fill="{line}" stroke="none"/>',
+    ),
+}
 
 
-def get_icon(name: str, dark_mode_option: bool = False) -> wx.BitmapBundle:
-    """Return the icon for the current theme, it's scaled to the DPI by wx."""
-    theme = "dark" if is_dark(dark_mode_option) else "light"
+def get_icon(
+    name: str, dark: bool | None = None, size: int | None = None
+) -> wx.BitmapBundle:
+    """Return the icon for the given theme, or for the current one."""
+    index = int(is_dark() if dark is None else dark)
 
-    return wx.BitmapBundle.FromSVGFile(
-        str(ICONS_PATH / theme / f"{name}.svg"), wx.Size(ICON_SIZE, ICON_SIZE)
+    if name in LINE_ICONS:
+        line, width, shapes = LINE_COLOURS[index], 1.8, LINE_ICONS[name]
+        size = size or ICON_SIZE
+    else:
+        colours, symbol = CIRCLE_ICONS[name]
+        line, width, size = SYMBOL_COLOURS[index], 2.2, size or STATUS_ICON_SIZE
+        shapes = (
+            f'<circle cx="12" cy="12" r="11" fill="{colours[index]}" stroke="none"/>'
+            + symbol
+        )
+
+    svg = SVG_TEMPLATE.format(
+        line=line, width=width, shapes=shapes.replace("{line}", line)
     )
+    return wx.BitmapBundle.FromSVG(svg.encode(), wx.Size(size, size))
+
+
+def get_spacer(width: int, height: int) -> wx.BitmapBundle:
+    """Return a transparent image, the size is in DIP."""
+    # An image without shapes is not valid with wxPython 4.4
+    shapes = '<path d="M0 0h24v24h-24z" fill="#000000" fill-opacity="0"/>'
+    svg = SVG_TEMPLATE.format(line="none", width=0, shapes=shapes)
+    return wx.BitmapBundle.FromSVG(svg.encode(), wx.Size(width, height))
+
+
+def get_status_icon_name(item: DownloadItem) -> str:
+    """Return the name of the icon for the status column."""
+    if item.state is DownloadState.COMPLETED and item.result is DownloadResult.WARNING:
+        return "WARNING"
+
+    return item.state.name

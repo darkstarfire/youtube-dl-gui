@@ -80,7 +80,14 @@ def startfile(file_path: str) -> None:
     if os.name == "nt":
         os.startfile(file_path)  # type: ignore[attr-defined]
     else:
-        subprocess.call(("xdg-open", file_path))
+        # Don't wait for it, and ignore the messages of the desktop
+        subprocess.Popen(
+            ("xdg-open", file_path),
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
 
 
 os_startfile = startfile

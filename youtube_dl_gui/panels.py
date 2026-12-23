@@ -12,7 +12,7 @@ from typing import Callable, Iterable
 import wx
 import wx.dataview as dv
 
-from .icons import get_icon
+from .icons import MOON, STATUS_ICON_SIZE, SUN, get_icon, get_status_icon_name
 from .labels import (
     get_eta,
     get_preset_labels,
@@ -40,6 +40,39 @@ def show_menu_below(button: wx.Window, menu: wx.Menu) -> None:
     rect = button.GetRect()
     button.GetParent().PopupMenu(menu, wx.Point(rect.x, rect.y + rect.height))
     menu.Destroy()
+
+
+class IconPanel(wx.Panel):
+    """Panel with buttons whose icons depend on the theme."""
+
+    # Minimum width in DIP of the buttons without text
+    ICON_BUTTON_WIDTH = 36
+
+    def __init__(self, parent: wx.Window, dark: bool = False):
+        super().__init__(parent)
+        self._dark = dark
+        self._icons: dict[wx.Button, str] = {}
+
+    def create_icon_button(self, name: str, tooltip: str) -> wx.Button:
+        """Create a button without text, the tooltip explains what it does."""
+        button = wx.Button(self, style=wx.BU_EXACTFIT)
+        self.set_icon(button, name)
+        button.SetToolTip(tooltip)
+        # Some versions of wxPython make them too narrow
+        width = self.FromDIP(wx.Size(self.ICON_BUTTON_WIDTH, -1)).width
+        button.SetMinSize(wx.Size(max(width, button.GetBestSize().width), -1))
+        return button
+
+    def set_icon(self, button: wx.Button, name: str) -> None:
+        self._icons[button] = name
+        button.SetBitmap(get_icon(name, self._dark))
+
+    def set_dark(self, dark: bool) -> None:
+        """Load the icons of the theme."""
+        self._dark = dark
+
+        for button, name in self._icons.items():
+            button.SetBitmap(get_icon(name, dark))
 
 
 class UrlDropTarget(wx.TextDropTarget):
@@ -84,14 +117,14 @@ def load_thumbnail(path: Path, size: tuple[int, int]) -> wx.BitmapBundle | None:
     return wx.BitmapBundle.FromBitmaps(*bitmaps)
 
 
-class PreviewCard(wx.Panel):
+class PreviewCard(IconPanel):
     """Thumbnail, title and details of a link."""
 
     # In DIP
     THUMBNAIL_SIZE = (96, 54)
 
     def __init__(self, parent: wx.Window, dark: bool = False):
-        super().__init__(parent)
+        super().__init__(parent, dark)
 
         thumbnail_size = self.FromDIP(wx.Size(*self.THUMBNAIL_SIZE))
         self.thumbnail = wx.StaticBitmap(self, size=thumbnail_size)
@@ -102,12 +135,8 @@ class PreviewCard(wx.Panel):
         self.title = wx.StaticText(self, style=style)
         self.title.SetFont(self.title.GetFont().Bold())
         self.detail = wx.StaticText(self, style=style)
-        self.open_button = wx.Button(self, style=wx.BU_EXACTFIT)
-        self.open_button.SetBitmap(get_icon("open", dark))
-        self.open_button.SetToolTip(_("Open in the browser"))
-        self.remove_button = wx.Button(self, style=wx.BU_EXACTFIT)
-        self.remove_button.SetBitmap(get_icon("cancel", dark))
-        self.remove_button.SetToolTip(_("Remove this link"))
+        self.open_button = self.create_icon_button("open", _("Open in the browser"))
+        self.remove_button = self.create_icon_button("cancel", _("Remove this link"))
 
         # A long title must not make the window wider
         for text in (self.title, self.detail):
@@ -144,7 +173,7 @@ class PreviewCard(wx.Panel):
         self.Layout()
 
 
-class AddPanel(wx.Panel):
+class AddPanel(IconPanel):
     """Links, format and destination of the new downloads.
 
     Args:
@@ -157,6 +186,8 @@ class AddPanel(wx.Panel):
     MAX_RECENT_PATHS = 5
     # Height in DIP of the list of links
     URLS_HEIGHT = 72
+    # Width in DIP
+    DOWNLOAD_BUTTON_WIDTH = 64
     # Milliseconds without changes before loading the preview
     PREVIEW_DELAY = 500
 
@@ -166,7 +197,7 @@ class AddPanel(wx.Panel):
         load_preview: Callable[[str], bool],
         dark: bool = False,
     ):
-        super().__init__(parent)
+        super().__init__(parent, dark)
 
         self._load_preview = load_preview
         self._preview_url = ""
@@ -195,13 +226,16 @@ class AddPanel(wx.Panel):
             wx.EVT_BUTTON, lambda _event: self._remove_previewed_url()
         )
 
-        self.download_button = wx.Button(self, label=_("Download"))
-        self.download_button.SetBitmap(get_icon("download", dark))
-        self.download_button.SetToolTip(
-            _("Add to the queue and start") + " (Ctrl+Enter)"
+        self.download_button = self.create_icon_button(
+            "download",
+            f"{_('Download')} (Ctrl+Enter)\n{_('Add to the queue and start')}",
+        )
+        # The main action of the window
+        self.download_button.SetMinSize(
+            self.FromDIP(wx.Size(self.DOWNLOAD_BUTTON_WIDTH, -1))
         )
         self.download_menu_button = wx.Button(self, style=wx.BU_EXACTFIT)
-        self.download_menu_button.SetBitmap(get_icon("dropdown", dark))
+        self.set_icon(self.download_menu_button, "dropdown")
         self.download_menu_button.SetToolTip(_("More options"))
 
         preset_label = wx.StaticText(self, label=_("Format"))
@@ -215,8 +249,7 @@ class AddPanel(wx.Panel):
         self.path.SetMinSize(self.FromDIP(wx.Size(120, -1)))
         self.browse_button = wx.Button(self, label="...", style=wx.BU_EXACTFIT)
         self.browse_button.SetToolTip(_("Choose Directory"))
-        self.open_button = wx.Button(self, label=_("Open"))
-        self.open_button.SetBitmap(get_icon("folder", dark))
+        self.open_button = self.create_icon_button("folder", _("Open destination"))
 
         small, medium = self.FromDIP(SMALL), self.FromDIP(MEDIUM)
         center = wx.ALIGN_CENTER_VERTICAL
@@ -237,7 +270,7 @@ class AddPanel(wx.Panel):
         options_row.Add(path_label, 0, center | wx.RIGHT, small)
         options_row.Add(self.path, 1, center | wx.RIGHT, small)
         options_row.Add(self.browse_button, 0, center | wx.RIGHT, small)
-        options_row.Add(self.open_button, 0, center)
+        options_row.Add(self.open_button, 0, wx.EXPAND)
 
         sizer = wx.BoxSizer(wx.VERTICAL)
         sizer.Add(url_label, 0, wx.BOTTOM, small)
@@ -246,6 +279,10 @@ class AddPanel(wx.Panel):
         sizer.Add(options_row, 0, wx.EXPAND)
         sizer.Hide(self.preview)
         self.SetSizer(sizer)
+
+    def set_dark(self, dark: bool) -> None:
+        super().set_dark(dark)
+        self.preview.set_dark(dark)
 
     def get_urls(self) -> list[str]:
         lines = (line.strip() for line in self.urls.GetValue().splitlines())
@@ -351,13 +388,17 @@ class QueueModel(dv.DataViewIndexListModel):
         get_status,
     )
 
-    def __init__(self, downloads: DownloadList):
+    def __init__(self, downloads: DownloadList, dark: bool = False):
         super().__init__(0)
+        self._dark = dark
+        self._icons: dict[str, wx.BitmapBundle] = {}
         self._downloads = downloads
         self.items: list[DownloadItem] = []
 
     def GetColumnType(self, col: int) -> str:
-        return "long" if col == self.PROGRESS else "string"
+        return {self.PROGRESS: "long", self.STATUS: "wxDataViewIconText"}.get(
+            col, "string"
+        )
 
     def GetColumnCount(self) -> int:
         return len(self.GETTERS)
@@ -365,8 +406,30 @@ class QueueModel(dv.DataViewIndexListModel):
     def GetCount(self) -> int:
         return len(self.items)
 
-    def GetValueByRow(self, row: int, col: int) -> str | int:
-        return self.GETTERS[col](self.items[row])
+    def GetValueByRow(self, row: int, col: int) -> str | int | dv.DataViewIconText:
+        item = self.items[row]
+        value = self.GETTERS[col](item)
+
+        if col == self.STATUS:
+            return dv.DataViewIconText(value, self._get_icon(item))
+
+        return value
+
+    def _get_icon(self, item: DownloadItem) -> wx.BitmapBundle:
+        name = get_status_icon_name(item)
+
+        if name not in self._icons:
+            self._icons[name] = get_icon(name, self._dark)
+
+        return self._icons[name]
+
+    def set_dark(self, dark: bool) -> None:
+        """Load the icons of the theme."""
+        self._dark = dark
+        self._icons.clear()
+
+        for row in range(len(self.items)):
+            self.RowChanged(row)
 
     def SetValueByRow(self, value, row: int, col: int) -> bool:
         return False
@@ -403,7 +466,7 @@ class QueueModel(dv.DataViewIndexListModel):
                 self.RowChanged(row)
 
 
-class QueuePanel(wx.Panel):
+class QueuePanel(IconPanel):
     """Table of downloads and details of the selected one."""
 
     # Minimum width in DIP, the title uses the remaining space
@@ -416,10 +479,10 @@ class QueuePanel(wx.Panel):
     MIN_TITLE_WIDTH = 120
 
     def __init__(self, parent: wx.Window, downloads: DownloadList, dark: bool = False):
-        super().__init__(parent)
+        super().__init__(parent, dark)
 
         self.view = dv.DataViewCtrl(self, style=dv.DV_MULTIPLE | dv.DV_ROW_LINES)
-        self.model = QueueModel(downloads)
+        self.model = QueueModel(downloads, dark)
         self.view.AssociateModel(self.model)
 
         labels = (_("Title"), _("Progress"), _("Speed"), _("ETA"), _("Status"))
@@ -427,6 +490,8 @@ class QueuePanel(wx.Panel):
         for column, label in enumerate(labels):
             if column == QueueModel.PROGRESS:
                 renderer: dv.DataViewRenderer = dv.DataViewProgressRenderer()
+            elif column == QueueModel.STATUS:
+                renderer = dv.DataViewIconTextRenderer()
             else:
                 renderer = dv.DataViewTextRenderer()
                 if column == QueueModel.TITLE:
@@ -456,9 +521,9 @@ class QueuePanel(wx.Panel):
             style=wx.TE_MULTILINE | wx.TE_READONLY,
         )
         self.retry_button = wx.Button(self.detail, label=_("Try again"))
-        self.retry_button.SetBitmap(get_icon("retry", dark))
+        self.set_icon(self.retry_button, "retry")
         self.log_button = wx.Button(self.detail, label=_("Log"))
-        self.log_button.SetBitmap(get_icon("log", dark))
+        self.set_icon(self.log_button, "log")
 
         medium = self.FromDIP(MEDIUM)
         detail_sizer = wx.BoxSizer(wx.HORIZONTAL)
@@ -484,10 +549,8 @@ class QueuePanel(wx.Panel):
         """Return the width in pixels needed by the translated texts."""
         texts = {column: [headers[column]] for column in self.WIDTHS}
         texts[QueueModel.STATUS].extend(map(get_state_label, DownloadState))
-        # The status can have a symbol before the text
-        texts[QueueModel.STATUS].extend(
-            f"\u2715 {label}" for label in get_result_labels().values()
-        )
+        texts[QueueModel.STATUS].extend(get_result_labels().values())
+        icons = {QueueModel.STATUS: self.FromDIP(STATUS_ICON_SIZE + MEDIUM)}
         margin = self.FromDIP(EXTRA)
         # Some themes use a bold font for the headers
         font = self.GetFont().Bold()
@@ -496,7 +559,9 @@ class QueuePanel(wx.Panel):
             column: max(
                 self.FromDIP(width),
                 *(
-                    self.GetFullTextExtent(text, font)[0] + margin
+                    self.GetFullTextExtent(text, font)[0]
+                    + margin
+                    + icons.get(column, 0)
                     for text in texts[column]
                 ),
             )
@@ -516,6 +581,10 @@ class QueuePanel(wx.Panel):
         self.view.GetColumn(QueueModel.TITLE).SetWidth(
             max(width, self.FromDIP(self.MIN_TITLE_WIDTH))
         )
+
+    def set_dark(self, dark: bool) -> None:
+        super().set_dark(dark)
+        self.model.set_dark(dark)
 
     def get_selection(self) -> list[DownloadItem]:
         """Return the selected items in the order of the queue."""
@@ -564,25 +633,20 @@ class QueuePanel(wx.Panel):
         self.Layout()
 
 
-class ActionBar(wx.Panel):
+class ActionBar(IconPanel):
     """Actions for the selected downloads."""
 
     def __init__(self, parent: wx.Window, dark: bool = False):
-        super().__init__(parent)
+        super().__init__(parent, dark)
 
-        self._pause_icons = {
-            False: get_icon("pause", dark),
-            True: get_icon("play", dark),
-        }
         self._can_resume: bool | None = None
 
-        self.pause = self._create_button(_("Pause"), "pause", dark)
-        self.cancel = self._create_button(_("Cancel"), "cancel", dark)
-        self.remove = self._create_button(_("Remove"), "remove", dark)
-        self.open_file = self._create_button(_("Open file"), "open", dark)
-        self.clear = self._create_button(_("Clear completed"), "clear", dark)
-        self.more = self._create_button("", "more", dark)
-        self.more.SetToolTip(_("More actions"))
+        self.pause = self._create_button(_("Pause"), "pause")
+        self.cancel = self._create_button(_("Cancel"), "cancel")
+        self.remove = self._create_button(_("Remove"), "remove")
+        self.open_file = self._create_button(_("Open file"), "open")
+        self.clear = self._create_button(_("Clear completed"), "clear")
+        self.more = self.create_icon_button("more", _("More actions"))
 
         sizer = wx.BoxSizer(wx.HORIZONTAL)
         for button in (self.pause, self.cancel, self.remove, self.open_file):
@@ -592,9 +656,9 @@ class ActionBar(wx.Panel):
         sizer.Add(self.more, 0, wx.EXPAND)
         self.SetSizer(sizer)
 
-    def _create_button(self, label: str, icon: str, dark: bool) -> wx.Button:
-        button = wx.Button(self, label=label, style=0 if label else wx.BU_EXACTFIT)
-        button.SetBitmap(get_icon(icon, dark))
+    def _create_button(self, label: str, icon: str) -> wx.Button:
+        button = wx.Button(self, label=label)
+        self.set_icon(button, icon)
         return button
 
     def set_can_resume(self, can_resume: bool) -> None:
@@ -602,32 +666,46 @@ class ActionBar(wx.Panel):
         if can_resume != self._can_resume:
             self._can_resume = can_resume
             self.pause.SetLabel(_("Resume") if can_resume else _("Pause"))
-            self.pause.SetBitmap(self._pause_icons[can_resume])
+            self.set_icon(self.pause, "play" if can_resume else "pause")
             self.Layout()
 
 
-class Footer(wx.Panel):
+class Footer(IconPanel):
     """Summary of the queue and global actions."""
 
     def __init__(self, parent: wx.Window, dark: bool = False):
-        super().__init__(parent)
+        super().__init__(parent, dark)
 
-        self._icons = {False: get_icon("play", dark), True: get_icon("stop", dark)}
         self._is_running: bool | None = None
 
         self.text = wx.StaticText(self, style=wx.ST_ELLIPSIZE_END | wx.ST_NO_AUTORESIZE)
         self.run = wx.Button(self)
-        self.settings = wx.Button(self, label=_("Settings"))
-        self.settings.SetBitmap(get_icon("settings", dark))
+        self.settings = self.create_icon_button("settings", _("Settings"))
+        self.theme = self.create_icon_button(SUN, "")
+        self._update_theme_button()
 
         sizer = wx.BoxSizer(wx.HORIZONTAL)
         sizer.Add(
             self.text, 1, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, self.FromDIP(MEDIUM)
         )
         sizer.Add(self.run, 0, wx.RIGHT, self.FromDIP(SMALL))
-        sizer.Add(self.settings, 0)
+        sizer.Add(self.theme, 0, wx.EXPAND | wx.RIGHT, self.FromDIP(SMALL))
+        sizer.Add(self.settings, 0, wx.EXPAND)
         self.SetSizer(sizer)
         self.set_running(False)
+
+    def set_dark(self, dark: bool) -> None:
+        super().set_dark(dark)
+        self._update_theme_button()
+
+    def _update_theme_button(self) -> None:
+        """Show the current theme, the button selects the other one."""
+        self.set_icon(self.theme, MOON if self._dark else SUN)
+        self.theme.SetToolTip(
+            _("Switch to the light theme")
+            if self._dark
+            else _("Switch to the dark theme")
+        )
 
     def set_text(self, text: str) -> None:
         if text != self.text.GetLabel():
@@ -638,5 +716,5 @@ class Footer(wx.Panel):
         if is_running != self._is_running:
             self._is_running = is_running
             self.run.SetLabel(_("Stop all") if is_running else _("Start queue"))
-            self.run.SetBitmap(self._icons[is_running])
+            self.set_icon(self.run, "stop" if is_running else "play")
             self.Layout()

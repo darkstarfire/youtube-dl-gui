@@ -12,7 +12,7 @@ sys.path.insert(0, str(PATH.parent))
 
 from tests.wtc import WidgetTestCase
 
-from youtube_dl_gui import labels, mainframe
+from youtube_dl_gui import labels, mainframe, panels
 from youtube_dl_gui.controller import QueueController
 from youtube_dl_gui.events import (
     Component,
@@ -21,7 +21,7 @@ from youtube_dl_gui.events import (
     UpdateFailed,
 )
 from youtube_dl_gui.ffmpegmanager import FFmpegLocation
-from youtube_dl_gui.icons import ICONS_PATH, get_icon
+from youtube_dl_gui.icons import CIRCLE_ICONS, get_status_icon_name
 from youtube_dl_gui.labels import get_eta, get_speed, get_status, get_title
 from youtube_dl_gui.models import (
     DownloadItem,
@@ -79,16 +79,16 @@ class TestLabels(WidgetTestCase):
         item.state = DownloadState.COMPLETED
         item.result = DownloadResult.WARNING
         self.assertIn("warnings", get_status(item))
+        self.assertEqual(get_status_icon_name(item), "WARNING")
 
-    def test_icons(self):
-        names = [path.name for path in (ICONS_PATH / "light").glob("*.svg")]
-        self.assertTrue(names)
-        self.assertEqual(
-            sorted(names),
-            sorted(path.name for path in (ICONS_PATH / "dark").glob("*.svg")),
-        )
-        for name in names:
-            self.assertTrue(get_icon(name[:-4]).IsOk())
+    def test_every_state_has_an_icon(self):
+        item = DownloadItem("url", [])
+        names = set()
+        for state in DownloadState:
+            item.state = state
+            names.add(get_status_icon_name(item))
+        self.assertEqual(len(names), len(DownloadState))
+        self.assertLessEqual(names, set(CIRCLE_ICONS))
 
 
 class TestMainFrame(OptionsTestCase):
@@ -146,6 +146,30 @@ class TestMainFrame(OptionsTestCase):
             self.assertAlmostEqual(
                 rect.y + rect.height / 2, urls.y + urls.height / 2, delta=1
             )
+
+    def test_buttons_without_text(self):
+        """Only an icon, and a translated tooltip."""
+        with mock.patch.object(panels, "_", lambda text: f"<{text}>"):
+            window = mainframe.MainFrame(self.opt_manager)
+        add, footer = window.add_panel, window.footer
+        buttons = {
+            add.download_button: "<Download>",
+            add.open_button: "<Open destination>",
+            footer.settings: "<Settings>",
+        }
+        window.Layout()
+        for dark in (False, True, False):
+            for panel in (add, footer):
+                panel.set_dark(dark)
+                panel.Layout()
+            sizes = [button.GetSize() for button in buttons]
+            for button, tooltip in buttons.items():
+                self.assertEqual(button.GetLabel(), "")
+                self.assertTrue(button.GetBitmap().IsOk())
+                self.assertIn(tooltip, button.GetToolTipText())
+                self.assertGreaterEqual(button.GetSize().width, button.FromDIP(36))
+            self.assertEqual(sizes, [button.GetSize() for button in buttons])
+        self.assertEqual(footer.settings.GetSize().height, footer.run.GetSize().height)
 
     def test_only_add(self):
         self.window.add_panel.add_text("a")
@@ -205,7 +229,9 @@ class TestMainFrame(OptionsTestCase):
         item.apply(DownloadUpdate(DownloadState.DOWNLOADING, progress=42.9))
         model = self.window.queue_panel.model
         self.assertEqual(model.GetValueByRow(0, QueueModel.PROGRESS), 42)
-        self.assertEqual(model.GetValueByRow(0, QueueModel.STATUS), "Downloading")
+        status = model.GetValueByRow(0, QueueModel.STATUS)
+        self.assertEqual(status.GetText(), "Downloading")
+        self.assertTrue(status.GetBitmapBundle().IsOk())
 
     def test_missing_backend(self):
         self.set_requirements(False, None)
@@ -350,6 +376,33 @@ class TestPreferences(OptionsTestCase):
         expected = self.options.copy()
         self.create().accept()
         self.assertEqual(self.options, expected)
+
+    def test_categories(self):
+        dialog = self.create()
+        categories, book = dialog.categories, dialog.book
+        self.assertEqual(categories.GetItemCount(), len(dialog.pages))
+        self.assertEqual(categories.GetColumn(0).GetAlignment(), wx.ALIGN_LEFT)
+        for row in range(len(dialog.pages)):
+            value = categories.GetValue(row, 0)
+            self.assertEqual(value.GetText(), book.GetPageText(row))
+            # The space around the text
+            spacer = value.GetBitmapBundle()
+            self.assertTrue(spacer.IsOk())
+            image = spacer.GetBitmap(spacer.GetDefaultSize()).ConvertToImage()
+            self.assertGreater(image.GetHeight(), 20)
+            self.assertFalse(any(bytes(image.GetAlpha())))
+            width = categories.GetTextExtent(book.GetPageText(row)).width
+            self.assertLess(width, categories.GetMinSize().width)
+        self.assertEqual(categories.GetSelectedRow(), 0)
+
+        event = mock.Mock()
+        categories.SelectRow(3)
+        dialog._on_category(event)
+        self.assertEqual(book.GetSelection(), 3)
+        # Ctrl+click removes the selection
+        categories.UnselectAll()
+        dialog._on_category(event)
+        self.assertEqual((book.GetSelection(), categories.GetSelectedRow()), (3, 3))
 
     def test_changes_need_to_be_accepted(self):
         dialog = self.create()
