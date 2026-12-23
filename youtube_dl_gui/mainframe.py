@@ -144,7 +144,9 @@ class MainFrame(wx.Frame):
 
         # The translated texts can need more space
         min_size = self.FromDIP(wx.Size(*self.FRAMES_MIN_SIZE))
-        min_size.IncTo(wx.Size(self._panel.GetSizer().GetMinSize().width, -1))
+        # The window has borders in Windows
+        content_size = self._panel.GetSizer().GetMinSize()
+        min_size.IncTo(wx.Size(self.ClientToWindowSize(content_size).width, -1))
         self.SetMinSize(min_size)
         self.Center()
         self._update_actions()
