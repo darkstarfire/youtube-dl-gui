@@ -2,6 +2,6 @@ numpy==1.24.3
 pillow==10.3.0
 pypubsub==4.0.3
 six==1.16.0
-wxpython<=4.2.1,>=4.2.0
+wxpython>=4.2.0
 
 # Requirements for Windows and ManyLinux 2014
