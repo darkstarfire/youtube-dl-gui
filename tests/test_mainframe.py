@@ -13,12 +13,18 @@ sys.path.insert(0, str(PATH.parent))
 from tests.wtc import WidgetTestCase
 
 from youtube_dl_gui import labels, mainframe, panels
+from youtube_dl_gui.aboutdialog import AboutDialog
 from youtube_dl_gui.controller import QueueController
 from youtube_dl_gui.events import (
+    AppUpdateReady,
     Component,
     QueueFinished,
+    ReleaseFound,
     RequirementsChecked,
     UpdateFailed,
+    UpdateFinished,
+    UpdateProgress,
+    UpdateSucceeded,
 )
 from youtube_dl_gui.ffmpegmanager import FFmpegLocation
 from youtube_dl_gui.icons import CIRCLE_ICONS, get_status_icon_name
@@ -28,10 +34,12 @@ from youtube_dl_gui.models import (
     DownloadResult,
     DownloadState,
     DownloadUpdate,
+    StagedUpdate,
 )
 from youtube_dl_gui.optionsframe import PreferencesDialog
 from youtube_dl_gui.optionsmanager import OptionsManager
-from youtube_dl_gui.utils import Message
+from youtube_dl_gui.utils import YOUTUBEDL_BIN, YTDLP_BIN, Message
+from youtube_dl_gui.version import __version__
 
 FFMPEG = FFmpegLocation(Path("ffmpeg"), FFmpegLocation.SYSTEM)
 
@@ -260,6 +268,63 @@ class TestMainFrame(OptionsTestCase):
         self.assertEqual(self.window._notice, "error")
         self.assertEqual(len(self.window._notice_handlers), 2)
 
+    def send(self, event):
+        self.controller.emit(event)
+        self.controller.flush()
+
+    def get_notice(self, event) -> tuple:
+        """Return the message and the labels of the buttons."""
+        with mock.patch.object(self.window, "_show_notice") as show_notice:
+            self.send(event)
+        _name, message, _icon, *buttons = show_notice.call_args[0]
+        return message, [label for label, _handler in buttons]
+
+    def test_release_of_a_standalone_executable(self):
+        event = ReleaseFound("2.1.0", "https://site/release", True)
+        message, labels = self.get_notice(event)
+        self.assertEqual(message, "yt-dlg 2.1.0 is available")
+        self.assertEqual(labels, ["Update", "Learn more", "Close"])
+        self.send(event)
+        self.assertEqual(self.window._notice, "release")
+
+        with mock.patch.object(self.controller, "update_app") as update_app:
+            self.window._update_app()
+        update_app.assert_called_once_with()
+        self.assertEqual(self.window._notice, "")
+
+        path = Path("yt-dlg")
+        self.send(AppUpdateReady(StagedUpdate("2.1.0", path, "", path)))
+        self.assertEqual(self.window._notice, "app")
+
+    def test_release_of_a_package(self):
+        """There is no way to install it from here, only the notice."""
+        event = ReleaseFound("2.1.0", "https://site/release", False)
+        message, labels = self.get_notice(event)
+        self.assertIn("package manager", message)
+        self.assertEqual(labels, ["Learn more", "Close"])
+
+        with mock.patch.object(self.window, "_popup") as popup:
+            self.window._show_settings_menu()
+        labels = [i.GetItemLabel() for i in popup.call_args[0][0].GetMenuItems()]
+        self.assertNotIn("Update yt-dlg", labels)
+
+    def test_release_waits_for_other_notices(self):
+        self.set_requirements(True, None)
+        self.send(ReleaseFound("2.1.0", "https://site/release", True))
+        self.assertEqual(self.window._notice, "ffmpeg")
+        self.window._close_notice()
+        self.assertEqual(self.window._notice, "release")
+
+        # Closed only once
+        self.window._close_release()
+        self.set_requirements(True, FFMPEG)
+        self.assertEqual(self.window._notice, "")
+
+    def test_failed_app_update(self):
+        message, labels = self.get_notice(UpdateFailed(Component.APP, "offline"))
+        self.assertEqual(message, "Failed to install yt-dlg: offline")
+        self.assertEqual(labels, ["Try again", "Close"])
+
     def test_queue_finished(self):
         self.mock_start.return_value = False  # The queue is empty
 
@@ -343,6 +408,32 @@ class TestMainFrame(OptionsTestCase):
         self.assertEqual(options["preset"], "720p")
 
 
+class TestAbout(OptionsTestCase):
+    def get_texts(self, window):
+        texts = []
+        for child in window.GetChildren():
+            texts.append(child.GetLabel())
+            texts.extend(self.get_texts(child))
+        return texts
+
+    def test_pages(self):
+        dialog = AboutDialog(self.frame)
+        self.assertIn(f"yt-dlg {__version__}", self.get_texts(dialog))
+        about, history, _license = map(dialog.book.GetPage, range(3))
+        self.assertIn("darkstarfire", self.get_texts(about))
+        self.assertIn("darkstarfire/youtube-dl-gui", self.get_texts(about))
+        self.assertEqual(dialog.book.GetPageText(1), "History")
+        self.assertLessEqual(
+            {
+                "1.8.6",
+                "Oleksis Fraga",
+                "Sotiris Papadopoulos",
+                "oleksis/youtube-dl-gui",
+            },
+            set(self.get_texts(history)),
+        )
+
+
 class TestPreferences(OptionsTestCase):
     def create(self, **kwargs) -> PreferencesDialog:
         dialog = PreferencesDialog(self.frame, self.opt_manager, **kwargs)
@@ -398,9 +489,8 @@ class TestPreferences(OptionsTestCase):
         formats = dialog.pages[2]
         formats.filter.SetValue("bestvideo+bestaudio")
         self.assertEqual(self.options["video_format"], "0")
-        dialog.accept(PreferencesDialog.INSTALL_FFMPEG)
+        dialog.accept()
         self.assertEqual(self.options["video_format"], "bestvideo+bestaudio")
-        self.assertEqual(dialog.action, PreferencesDialog.INSTALL_FFMPEG)
 
     def test_reset_only_one_page(self):
         self.options.update(proxy="proxy", retries=3, workers_number=9)
@@ -439,6 +529,161 @@ class TestPreferences(OptionsTestCase):
         files.add_field("ext")
         self.assertEqual(files.template.GetValue(), "%(title)s.%(ext)s")
         self.assertTrue(files.template.IsEnabled())
+
+    def test_backend_note(self):
+        """Only youtube-dl has a warning, and yt-dlp is the default."""
+        dialog = self.create()
+        page = dialog.pages[5]
+        self.assertEqual(page.backend.GetStringSelection(), YTDLP_BIN)
+        self.assertFalse(page.backend_note.IsShown())
+
+        for name, expected in ((YOUTUBEDL_BIN, True), (YTDLP_BIN, False)):
+            page.backend.SetStringSelection(name)
+            event = wx.CommandEvent(wx.wxEVT_CHOICE, page.backend.GetId())
+            page.backend.GetEventHandler().ProcessEvent(event)
+            self.assertEqual(page.backend_note.IsShown(), expected)
+
+        self.options["cli_backend"] = YOUTUBEDL_BIN
+        self.assertTrue(self.create().pages[5].backend_note.IsShown())
+
+    def test_backend_changes_keep_the_dialog_open(self):
+        """Select and update both programs in the real modal dialog."""
+        window = mainframe.MainFrame(self.opt_manager)
+        steps, errors = [], []
+
+        def run():
+            dialog = window._preferences
+            try:
+                page = dialog.advanced_page
+                for name in (YOUTUBEDL_BIN, YTDLP_BIN, YOUTUBEDL_BIN):
+                    page.backend.SetStringSelection(name)
+                    for control, kind in (
+                        (page.backend, wx.wxEVT_CHOICE),
+                        (page.update_button, wx.wxEVT_BUTTON),
+                    ):
+                        event = wx.CommandEvent(kind, control.GetId())
+                        control.GetEventHandler().ProcessEvent(event)
+                    self.assertFalse(page.update_button.IsEnabled())
+                    self.assertIn(name, dialog.status.GetLabel())
+                    # The result, while the dialog is open
+                    window._on_backend_event(UpdateSucceeded(Component.BACKEND, name))
+                    window._on_backend_event(UpdateFinished())
+                    self.assertTrue(page.update_button.IsEnabled())
+                    self.assertEqual(dialog.status.GetLabel(), f"{name} was installed")
+                    self.assertTrue(dialog.IsModal())
+                    self.assertTrue(dialog.IsShown())
+                    steps.append(name)
+            except Exception as error:  # Exceptions in wx callbacks are only printed
+                errors.append(error)
+            finally:
+                dialog.EndModal(wx.ID_CANCEL)
+
+        with mock.patch.object(
+            window.controller, "update_backend", return_value=True
+        ) as update_backend:
+            wx.CallLater(100, run)
+            window.show_preferences()
+
+        self.assertEqual(errors, [])
+        self.assertEqual(steps, [YOUTUBEDL_BIN, YTDLP_BIN, YOUTUBEDL_BIN])
+        self.assertEqual([call[0][0] for call in update_backend.call_args_list], steps)
+        # Cancelled, the selected program is still the same
+        self.assertEqual(self.options["cli_backend"], YTDLP_BIN)
+        self.assertIsNone(window._preferences)
+
+    def test_ffmpeg_installation_keeps_the_dialog_open(self):
+        """Use the real button in the real modal dialog."""
+        window = mainframe.MainFrame(self.opt_manager)
+        errors, done = [], []
+
+        def run():
+            dialog = window._preferences
+            try:
+                page = dialog.formats_page
+                buttons = (page.install_button, dialog.advanced_page.update_button)
+                page.preset.SetSelection(1)
+                positions = [child.GetPosition() for child in page.GetChildren()]
+                event = wx.CommandEvent(wx.wxEVT_BUTTON, page.install_button.GetId())
+                page.install_button.GetEventHandler().ProcessEvent(event)
+                self.assertFalse(any(button.IsEnabled() for button in buttons))
+
+                for event, text in (
+                    (UpdateProgress(Component.FFMPEG, 40), "Downloading FFmpeg: 40%"),
+                    (UpdateSucceeded(Component.FFMPEG), "FFmpeg was installed"),
+                ):
+                    window._on_backend_event(event)
+                    self.assertEqual(dialog.status.GetLabel(), text)
+
+                window._on_backend_event(RequirementsChecked(True, FFMPEG))
+                window._on_backend_event(UpdateFinished())
+                self.assertIn(str(FFMPEG.ffmpeg), page.ffmpeg_note.GetLabel())
+                self.assertTrue(all(button.IsEnabled() for button in buttons))
+                self.assertEqual(
+                    positions, [child.GetPosition() for child in page.GetChildren()]
+                )
+                self.assertTrue(dialog.IsModal())
+                self.assertTrue(dialog.IsShown())
+                done.append(True)
+            except Exception as error:  # Exceptions in wx callbacks are only printed
+                errors.append(error)
+            finally:
+                dialog.EndModal(wx.ID_CANCEL)
+
+        preset = self.options["preset"]
+        with mock.patch.object(
+            window.controller, "install_ffmpeg", return_value=True
+        ) as install, mock.patch(
+            "youtube_dl_gui.optionsframe.get_install_size", return_value=(1, 2)
+        ):
+            wx.CallLater(100, run)
+            window.show_preferences()
+
+        self.assertEqual((errors, done), ([], [True]))
+        install.assert_called_once_with()
+        self.assertEqual(self.options["preset"], preset)
+
+    def test_failed_ffmpeg_installation(self):
+        dialog = self.create(install_ffmpeg=lambda parent: True)
+        dialog.start_ffmpeg_installation()
+        dialog.on_backend_event(UpdateFailed(Component.FFMPEG, "offline"))
+        self.assertEqual(dialog.status.GetLabel(), "Failed to install FFmpeg: offline")
+        dialog.EndModal.assert_not_called()
+
+    def test_rejected_ffmpeg_installation(self):
+        """The user wants to keep the FFmpeg of the system."""
+        window = mainframe.MainFrame(self.opt_manager)
+        window.controller.requirements = RequirementsChecked(True, FFMPEG)
+        dialog = self.create(install_ffmpeg=window.install_ffmpeg)
+        with mock.patch.object(
+            window.controller, "install_ffmpeg"
+        ) as install, mock.patch.object(
+            window, "_confirm", return_value=False
+        ) as confirm:
+            dialog.start_ffmpeg_installation()
+        install.assert_not_called()
+        self.assertIs(confirm.call_args[0][2], dialog)
+        self.assertEqual(dialog.status.GetLabel(), "")
+        self.assertTrue(dialog.advanced_page.update_button.IsEnabled())
+
+    def test_disabled_updates(self):
+        """The end of an installation must not enable the other button."""
+        self.options["disable_update"] = True
+        dialog = self.create()
+        dialog.on_backend_event(UpdateFinished())
+        self.assertFalse(dialog.advanced_page.update_button.IsEnabled())
+
+    def test_failed_backend_update(self):
+        dialog = self.create(update_backend=lambda name: True)
+        dialog.start_update(YOUTUBEDL_BIN)
+        dialog.on_backend_event(
+            UpdateFailed(Component.BACKEND, "offline", YOUTUBEDL_BIN)
+        )
+        dialog.on_backend_event(UpdateFinished())
+        self.assertEqual(
+            dialog.status.GetLabel(), f"Failed to install {YOUTUBEDL_BIN}: offline"
+        )
+        self.assertTrue(dialog.advanced_page.update_button.IsEnabled())
+        dialog.EndModal.assert_not_called()
 
     def test_update_buttons(self):
         self.assertFalse(

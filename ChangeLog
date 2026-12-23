@@ -3,9 +3,23 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](http://keepachangelog.com/en/1.0.0/)
 
+The versions of this fork are `version.major.minor`:
+
+- **version**: big changes, e.g. 2.0.0 -> 3.0.0
+- **major**: basic changes, e.g. 2.0.0 -> 2.1.0
+- **minor**: fixes, e.g. 2.0.0 -> 2.0.1
+
+The numbers at the right of the one that changes start again from 0. The tags of the releases have a `v` before the version, e.g. `v2.0.0`.
+
 ## [Unreleased]
 
+## [2.0.0] - 2026-12-23
+First version of the fork.
+
 ### Added
+- Look for new versions of yt-dlg when it starts and once a day. The standalone executables can be updated from the GitHub releases, the packages only show a notice
+- Option to disable the search of new versions
+- New About window, with the history of the original project and its developers
 - Preview of every link in the list of downloads, with its title, channel, duration and thumbnail. It stays there after the download, until the item is removed
 - Only one line for the links: paste, drop or write one or several links, they are separated and added to the list without duplicates
 - Download the videos faster, yt-dlp uses the information of the preview and only looks for the video again if that fails
@@ -24,15 +38,6 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/en/1.0.0/)
 - Notices for the missing CLI Backend and FFmpeg
 - System notification when the queue ends
 - Install a static FFmpeg when it is missing (Windows, Linux and macOS)
-- Add support to CLI Backend (youtube-dl/yt-dlp)
-- Add initial support to Dark Theme.
-- ChangeLog
-- Man page
-- Add locale (.mo) es_CU
-- Add flagart module
-  - Add Flag art for Cuba
-- Add Logging system using the Python 'logging' module
-- Release for Python 3.8.3
 
 ### Fixed
 - The window stutters when several downloads start: the downloads wait for the previews that are being loaded, instead of looking for the videos twice, and the CLI Backend has less priority than the window
@@ -53,6 +58,32 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/en/1.0.0/)
 - Save path missing from the list of recent paths was replaced by the current directory
 - Keep the valid options when settings.json has missing or invalid options
 - Check for the selected CLI Backend on startup when updates are disabled
+
+### Changed
+- The buttons to update the CLI Backend and to install FFmpeg no longer close the preferences
+- yt-dlg is now a fork of [oleksis/youtube-dl-gui](https://github.com/oleksis/youtube-dl-gui), maintained by darkstarfire
+- Install the nightly version of youtube-dl, the last stable one is from 2021. The preferences recommend yt-dlp when it is selected
+- New version numbers, see the beginning of this file
+- Require wxPython 4.2.0 or newer (SVG icons)
+- The presets replace the list of video and audio formats. The previous selection is converted to a preset or to the custom format
+- "Restore defaults" only changes the current page of the preferences, after a confirmation
+- The threads of the backend don't depend on wxPython
+
+## 1.8.6 and older
+Versions of the original project, [oleksis/youtube-dl-gui](https://github.com/oleksis/youtube-dl-gui).
+
+### Added
+- Add support to CLI Backend (youtube-dl/yt-dlp)
+- Add initial support to Dark Theme.
+- ChangeLog
+- Man page
+- Add locale (.mo) es_CU
+- Add flagart module
+  - Add Flag art for Cuba
+- Add Logging system using the Python 'logging' module
+- Release for Python 3.8.3
+
+### Fixed
 - Imports for Internationalization with gettext
 - Fix bug set wx.Locale for Python 3.8
 - Fix bug subprocess for Windows ([WinError 6] Handler no valid)
@@ -65,11 +96,6 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/en/1.0.0/)
 - Fix issue where the cmd tools could not be executed because of permision issues on Linux
 
 ### Changed
-- Require wxPython 4.2.0 or newer (SVG icons)
-- The presets replace the list of video and audio formats. The previous selection is converted to a preset or to the custom format
-- The Linux and macOS windows follow the theme of the system, the dark theme option is only for Windows
-- "Restore defaults" only changes the current page of the preferences, after a confirmation
-- The threads of the backend don't depend on wxPython
 - Migration to Python 3.*
 - Update requirements.txt
 - README.md
@@ -81,3 +107,6 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/en/1.0.0/)
 - Update locales en_US, es_ES
 - Replace mainframe.CustomComboBox for mainframe.ListBoxComboPopup
 - Remove twodict Dependency
+
+[Unreleased]: https://github.com/darkstarfire/youtube-dl-gui/compare/v2.0.0...HEAD
+[2.0.0]: https://github.com/darkstarfire/youtube-dl-gui/releases/tag/v2.0.0

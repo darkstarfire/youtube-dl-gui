@@ -691,3 +691,54 @@ msgstr "確定"
 #: youtube_dl_gui/widgets.py:758
 msgid "Log Viewer"
 msgstr "紀錄檢視器"
+
+msgid "History"
+msgstr "歷史"
+
+msgid "License"
+msgstr "授權條款"
+
+msgid "Maintainer"
+msgstr "維護者"
+
+msgid "Project"
+msgstr "專案"
+
+msgid "Forked from"
+msgstr "分支自"
+
+msgid "Original project"
+msgstr "原始專案"
+
+msgid "Last version"
+msgstr "最後版本"
+
+msgid "Author"
+msgstr "作者"
+
+msgid "This version continues the work of the original project and its developers."
+msgstr "此版本延續了原始專案及其開發者的工作。"
+
+msgid "Updates"
+msgstr "更新"
+
+msgid "Look for new versions of yt-dlg"
+msgstr "檢查 yt-dlg 的新版本"
+
+msgid "{0} is available"
+msgstr "{0} 可用"
+
+msgid "{0} is available, use your package manager"
+msgstr "{0} 可用，請使用套件管理員更新"
+
+msgid "{0} will be installed when you close the window"
+msgstr "關閉視窗時將安裝 {0}"
+
+msgid "Update it with your package manager"
+msgstr "請使用套件管理員更新"
+
+msgid "A cross platform front-end GUI for yt-dlp, also compatible with youtube-dl, written in wxPython Phoenix"
+msgstr "yt-dlp 的跨平台圖形介面，同時相容 youtube-dl，使用 wxPython Phoenix 編寫"
+
+msgid "It may fail on some sites, yt-dlp is recommended"
+msgstr "在某些網站上可能會失敗，建議使用 yt-dlp"

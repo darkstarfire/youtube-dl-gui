@@ -11,14 +11,15 @@ from enum import Enum
 from typing import Callable
 
 from .ffmpegmanager import FFmpegLocation
-from .models import Preview
+from .models import Preview, StagedUpdate
 
 
 class Component(Enum):
-    """Third party binaries managed by yt-dlg."""
+    """Programs installed by yt-dlg: the third party binaries and itself."""
 
     BACKEND = "backend"
     FFMPEG = "ffmpeg"
+    APP = "app"
 
 
 class Event:
@@ -57,7 +58,18 @@ class QueueFinished(Event):
 
 @dataclass(frozen=True)
 class UpdateStarted(Event):
+    """An installation has started.
+
+    Attributes:
+        component: What is being installed.
+
+        name: Name of the CLI Backend, it can be other than the selected one. It's
+            empty for the other components.
+
+    """
+
     component: Component
+    name: str = ""
 
 
 @dataclass(frozen=True)
@@ -69,17 +81,45 @@ class UpdateProgress(Event):
 @dataclass(frozen=True)
 class UpdateSucceeded(Event):
     component: Component
+    name: str = ""
 
 
 @dataclass(frozen=True)
 class UpdateFailed(Event):
     component: Component
     message: str
+    name: str = ""
 
 
 @dataclass(frozen=True)
 class UpdateFinished(Event):
     """The update thread is ready to join."""
+
+
+@dataclass(frozen=True)
+class ReleaseFound(Event):
+    """There is a newer yt-dlg.
+
+    Attributes:
+        version: Version of the release, e.g. "2.1.0".
+
+        url: Page of the release.
+
+        can_install: False if yt-dlg can't replace itself, e.g. because it belongs
+            to a package manager. The user can only be notified.
+
+    """
+
+    version: str
+    url: str
+    can_install: bool
+
+
+@dataclass(frozen=True)
+class AppUpdateReady(Event):
+    """The new executable is verified, install it when yt-dlg is closed."""
+
+    update: StagedUpdate
 
 
 @dataclass(frozen=True)

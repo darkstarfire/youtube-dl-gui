@@ -39,12 +39,14 @@ BACKEND_MODULES = (
     "parsers",
     "presets",
     "preview",
+    "selfupdate",
     "updatemanager",
     "utils",
 )
 
 # controller.py is the boundary: it receives the events of the backend
 UI_MODULES = (
+    "aboutdialog",
     "app",
     "controller",
     "darktheme",

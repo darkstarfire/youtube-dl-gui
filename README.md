@@ -1,13 +1,29 @@
-[![Azure DevOps coverage](https://img.shields.io/azure-devops/coverage/oleksis/yt-dlg/1/master.svg)](https://dev.azure.com/oleksis/yt-dlg/_build/latest?definitionId=1&branchName=master)
-[![Build Status](https://dev.azure.com/oleksis/yt-dlg/_apis/build/status/yt-dlg?repoName=yt-dlg&branchName=master)](https://dev.azure.com/oleksis/yt-dlg/_build/latest?definitionId=1&repoName=yt-dlg&branchName=master)
-[![yt-dlg](https://snapcraft.io/yt-dlg/badge.svg)](https://snapcraft.io/yt-dlg)
-[![build result](https://build.opensuse.org/projects/home:oleksis/packages/yt-dlg/badge.svg?type=default)](https://build.opensuse.org/package/show/home:oleksis/yt-dlg)
-
 # yt-dlg
-A cross platform front-end GUI of the popular [youtube-dl](https://github.com/ytdl-org/youtube-dl/) media downloader written in wxPython. [Supported sites](http://ytdl-org.github.io/youtube-dl/supportedsites.html)
+A cross platform front-end GUI for [yt-dlp](https://github.com/yt-dlp/yt-dlp), also compatible with [youtube-dl](https://github.com/ytdl-org/youtube-dl/), written in wxPython. [Supported sites](https://github.com/yt-dlp/yt-dlp/blob/master/supportedsites.md)
+
+> **Forked from [oleksis/youtube-dl-gui](https://github.com/oleksis/youtube-dl-gui)**, which continued [MrS0m30n3/youtube-dl-gui](https://github.com/MrS0m30n3/youtube-dl-gui). This fork is maintained by [darkstarfire](https://github.com/darkstarfire) and starts at the version **2.0.0**. The last version of the original project was 1.8.6.
 
 ## Screenshots
-![youtube-dl-gui main window](https://raw.githubusercontent.com/oleksis/youtube-dl-gui/master/docs/img/yt-dlg_ui.gif)
+![yt-dlg 2.0.0: paste the links, change their order, download them and switch the theme](docs/img/yt-dlg_2.0.0.gif)
+
+| Light | Dark |
+| --- | --- |
+| ![Main window with the light theme](docs/img/yt-dlg_2.0.0_light.png) | ![Main window with the dark theme](docs/img/yt-dlg_2.0.0_dark.png) |
+
+<sub>Real downloads of the [Blender open movies](https://studio.blender.org/films/).</sub>
+
+## What is new in 2.0.0
+The main window was designed again:
+
+* **Only one line for the links.** Paste, drop or write one or several links, they are separated and added to the list without duplicates
+* **One list for everything.** The preview (title, channel, duration and thumbnail), the queue and the progress are in the same row, and the preview stays there after the download
+* **Actions for each video.** Download or remove only one video, even while it is being downloaded, or use `Download all` for the whole list
+* **Change the order** dragging the videos, or with `Alt+Up` and `Alt+Down`
+* **The previews are reused.** yt-dlp starts the download with the information of the preview, and only looks for the video again if that fails
+* **Light and dark themes**, or the one of the system. There is a button to switch between them without a restart
+* **Smooth with a lot of videos.** The changes of the downloads are drawn in groups, and the CLI Backend has less priority than the window
+
+It also has new presets, categories in the preferences, FFmpeg installation and notices for the new versions. See the [ChangeLog](ChangeLog) for the complete list.
 
 ## Requirements
 * [Python 3](https://www.python.org/downloads)
@@ -26,28 +42,34 @@ A cross platform front-end GUI of the popular [youtube-dl](https://github.com/yt
 * [GNU gettext](https://www.gnu.org/software/gettext/)
 
 ## Downloads
-* [SHA2-256SUMS](https://github.com/oleksis/youtube-dl-gui/releases/download/v1.8.5/SHA2-256SUMS)
-* [yt-dlg](https://github.com/oleksis/youtube-dl-gui/releases/download/v1.8.5/yt-dlg)
-* [yt-dlg.exe](https://github.com/oleksis/youtube-dl-gui/releases/download/v1.8.5/yt-dlg.exe)
-* [yt-dlg-20230224.1.msi](https://github.com/oleksis/youtube-dl-gui/releases/download/v1.8.5/yt-dlg-20230224.1.msi)
-* [Source (.zip)](https://github.com/oleksis/youtube-dl-gui/archive/refs/tags/v1.8.5.zip)
-* [Source (.tar.gz)](https://github.com/oleksis/youtube-dl-gui/archive/refs/tags/v1.8.5.tar.gz)
+From the [latest release](https://github.com/darkstarfire/youtube-dl-gui/releases/latest) of this fork:
+
+* [yt-dlg](https://github.com/darkstarfire/youtube-dl-gui/releases/latest/download/yt-dlg) (Linux x86_64)
+* [yt-dlg.exe](https://github.com/darkstarfire/youtube-dl-gui/releases/latest/download/yt-dlg.exe) (Windows x64)
+* [SHA2-256SUMS](https://github.com/darkstarfire/youtube-dl-gui/releases/latest/download/SHA2-256SUMS)
+
+### Updates of yt-dlg
+yt-dlg looks for a new release of this fork when it starts and once a day. Nothing is downloaded without asking, and it can be disabled in Preferences -> General.
+
+| Installation | What yt-dlg does |
+| --- | --- |
+| Standalone executable of the releases, in a directory where you can write | Offers the update. It downloads the new executable, verifies its SHA256 and installs it when you close the window |
+| Package of a distribution, wheel, installer or source code | Only shows a notice, use your package manager |
+
+An executable inside of `/usr` (except `/usr/local`), `/opt` or `Program Files` belongs to a package manager. The packages can also be built with the updates disabled, see `python setup.py no_updates`.
+
+### Versions
+The versions of this fork are `version.major.minor`:
+
+| Number | Example | When it changes |
+| --- | --- | --- |
+| version | **2**.0.0 | Big changes |
+| major | 2.**1**.0 | Basic changes |
+| minor | 2.0.**1** | Fixes |
 
 ## Installation
-
-### Windows 10 / 11
-[<img src="https://get.microsoft.com/images/en-us%20dark.svg" alt="Get it from Microsoft" height="104">](https://apps.microsoft.com/store/detail/ytdlg/XP9CCFSWS911F5)
-
-### Microsoft Store
-You can download the program for free from the [Microsoft Store](https://apps.microsoft.com/store/detail/ytdlg/XP9CCFSWS911F5) and take advantage of its features like background auto-updates.
-
-### Winget
-```pwsh
-winget install -e --id yt-dlg.yt-dlg
-```
-
-### Snap Store
-[![Get it from the Snap Store](https://snapcraft.io/static/images/badges/en/snap-store-black.svg)](https://snapcraft.io/yt-dlg)
+> **Note**
+> The packages of the Microsoft Store, winget, Snap, openSUSE, Mageia and PyPI (`pip install yt-dlg`) belong to the original project, they don't have the changes of this fork
 
 ### Install From Source
 > **Note**
@@ -64,7 +86,7 @@ sudo apt install make
 ```
 
 * Download & extract the source
-* Change directory into *yt-dlg-1.8.5*
+* Change directory into *youtube-dl-gui-2.0.0*
 * Create virtual environment
 ```bash
 make clean-requirements
@@ -97,6 +119,8 @@ yt-dlg
 > The default CLI Backend is `yt-dlp` you can change to `youtube-dl` CLI Backend in:
 >
 >   Settings -> Preferences -> Advanced -> Program and select `youtube-dl`
+>
+> yt-dlg installs its [nightly version](https://github.com/ytdl-org/ytdl-nightly/releases), because the last stable one is from 2021
 
 ## Debian 11
 Install the following packages and their dependences:
@@ -143,8 +167,9 @@ python3 -m pip install --upgrade pip setuptools wheel
 
 ```bash
 python3 -m pip install wxPython-4.2.1a1-cp310-cp310-linux_x86_64.whl
-python3 -m pip install -r requirements/requirements.in
-python3 -m pip install --no-deps yt-dlg
+python3 -m pip install -r requirements/requirements.in polib
+python3 setup.py build_trans
+python3 -m pip install --no-deps .
 yt-dlg
 ```
 
@@ -160,7 +185,7 @@ sudo dpkg-reconfigure locales
 ```
 
 ## openSUSE Tumbleweed
-Install using `zypper`
+Install the original project using `zypper`
 
 ### Open Build Service
 ```bash
@@ -200,7 +225,7 @@ sudo zypper -n install python38-wxPython google-opensans-fonts
 sudo zypper -n install python38-pip python38-setuptools python38-devel python38-tools python38-virtualenv python38-requests
 ```
 
-### Install `yt-dlg` global from PyPI
+### Install the original `yt-dlg` global from PyPI
 ```bash
 pip3 install yt-dlg
 ```
@@ -295,7 +320,7 @@ sudo /usr/bin/gdk-pixbuf-query-loaders-64 --update-cache
 
 <details>
 <summary>Mageia 8</summary>
-Exists a third-party repository for Mageia 8 that have a rpm package for youtube-dl-gui.
+Exists a third-party repository for Mageia 8 that have a rpm package for the original youtube-dl-gui.
 The repository comes from [BlogDrake](https://blogdrake.net/) The Official Community for Spanish Talking Users
 
 ### Instructions
@@ -365,18 +390,22 @@ pip3 install wxPython-4.1.1-cp38-cp38-linux_x86_64.whl
 
 ## Contributing
 * **Add support for new language:** See [Localization Howto](https://yt-dlg.github.io/yt-dlg/Localization-Howto.html)
-* **Report a bug:** See [issues](https://github.com/oleksis/youtube-dl-gui/issues)
-* **Check how contribute:** [contribuite](https://github.com/oleksis/youtube-dl-gui/contribute)
+* **Report a bug:** See [issues](https://github.com/darkstarfire/youtube-dl-gui/issues)
 
+### Support the original project
 <a href="https://www.buymeacoffee.com/oleksis" target="_blank"><img src="https://cdn.buymeacoffee.com/buttons/v2/default-blue.png" alt="Buy Me A Coffee" style="height: 60px !important;width: 217px !important;" ></a>
 
-You can send me bitcoins to the following address:
+You can send bitcoins to Oleksis Fraga, the maintainer of the original project, to the following address:
 <a href="https://blockchain.info/address/bc1qnlea6zlfca9fpk62pzedrh6z20w0pxn2ujslztw8t84spprlr4cqdeg8u5" target="_blank">bc1qnlea6zlfca9fpk62pzedrh6z20w0pxn2ujslztw8t84spprlr4cqdeg8u5</a>
 
 ![Bitcoin Address](https://github.com/oleksis/youtube-dl-gui/raw/master/docs/img/qr-bitcoin.png)
 
 ## Authors
-See [AUTHORS](AUTHORS) file
+* Sotiris Papadopoulos ([MrS0m30n3](https://github.com/MrS0m30n3)), author
+* Oleksis Fraga ([oleksis](https://github.com/oleksis)), maintainer of the original project until 1.8.6
+* [darkstarfire](https://github.com/darkstarfire), maintainer of this fork
+
+See the [AUTHORS](AUTHORS) file for the complete list
 
 ## License
 The [Public Domain License](LICENSE)

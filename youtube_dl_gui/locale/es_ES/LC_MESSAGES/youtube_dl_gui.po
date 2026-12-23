@@ -1254,3 +1254,54 @@ msgstr "Quitar solo este vídeo"
 
 msgid "Remove this video from the list?"
 msgstr "¿Quitar este vídeo de la lista?"
+
+msgid "History"
+msgstr "Historia"
+
+msgid "License"
+msgstr "Licencia"
+
+msgid "Maintainer"
+msgstr "Mantenedor"
+
+msgid "Project"
+msgstr "Proyecto"
+
+msgid "Forked from"
+msgstr "Fork de"
+
+msgid "Original project"
+msgstr "Proyecto original"
+
+msgid "Last version"
+msgstr "Última versión"
+
+msgid "Author"
+msgstr "Autor"
+
+msgid "This version continues the work of the original project and its developers."
+msgstr "Esta versión continúa el trabajo del proyecto original y de sus desarrolladores."
+
+msgid "Updates"
+msgstr "Actualizaciones"
+
+msgid "Look for new versions of yt-dlg"
+msgstr "Buscar nuevas versiones de yt-dlg"
+
+msgid "{0} is available"
+msgstr "{0} está disponible"
+
+msgid "{0} is available, use your package manager"
+msgstr "{0} está disponible, use su gestor de paquetes"
+
+msgid "{0} will be installed when you close the window"
+msgstr "{0} se instalará cuando cierre la ventana"
+
+msgid "Update it with your package manager"
+msgstr "Actualícelo con su gestor de paquetes"
+
+msgid "A cross platform front-end GUI for yt-dlp, also compatible with youtube-dl, written in wxPython Phoenix"
+msgstr "Una interfaz gráfica multiplataforma para yt-dlp, también compatible con youtube-dl, escrita en wxPython Phoenix"
+
+msgid "It may fail on some sites, yt-dlp is recommended"
+msgstr "Puede fallar en algunos sitios; se recomienda yt-dlp"

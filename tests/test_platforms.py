@@ -216,7 +216,7 @@ class TestProvisioning(PlatformTestCase):
                         platform.create(platform.managed)
 
                     events = self.update(platform, configured, install_ffmpeg=True)
-                    self.assertIn(UpdateSucceeded(Component.BACKEND), events)
+                    self.assertIn(UpdateSucceeded(Component.BACKEND, YTDLP_BIN), events)
                     self.assertEqual(self.backend.read_bytes(), b"new")
                     self.assertEqual(
                         platform.requests, [RELEASE_URL, "https://cdn/backend"]

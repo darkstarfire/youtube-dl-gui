@@ -9,12 +9,20 @@ import wx.adv
 import wx.dataview as dv
 
 from .darktheme import can_change_theme, dark_mode, is_dark
-from .events import RequirementsChecked
-from .ffmpegmanager import FFMPEG_BIN, get_install_size
+from .events import (
+    Component,
+    Event,
+    RequirementsChecked,
+    UpdateFailed,
+    UpdateFinished,
+    UpdateProgress,
+    UpdateSucceeded,
+)
+from .ffmpegmanager import FFMPEG_BIN, FFmpegLocation, get_install_size
 from .flagart import catalog
 from .formats import AUDIO_FORMATS, OUTPUT_FORMATS
 from .icons import get_spacer
-from .labels import get_preset_labels, get_theme_labels
+from .labels import get_preset_labels, get_theme_labels, translate
 from .panels import EXTRA, LARGE, MEDIUM, SMALL, show_menu_below
 from .parsers import preview_filename
 from .utils import IS_WINDOWS, YOUTUBEDL_BIN, YTDLP_BIN, open_file
@@ -211,6 +219,9 @@ class GeneralPage(Page):
         self.add_check("confirm_exit", _("Confirm on exit"))
         self.add_check("confirm_deletion", _("Confirm item deletion"))
 
+        self.add_section(_("Updates"))
+        self.add_check("check_releases", _("Look for new versions of yt-dlg"))
+
         self.add_section(_("When the queue ends"))
         self.add_check("show_completion_popup", _("Show a system notification"))
         self.shutdown = self.add_check("shutdown", _("Shut down the computer"))
@@ -333,9 +344,8 @@ class FormatsPage(Page):
         super().__init__(parent)
 
         self.add_section(_("Quality"))
-        self.add_row(
-            _("Default format"), self.create_choice("preset", get_preset_labels())
-        )
+        self.preset = self.create_choice("preset", get_preset_labels())
+        self.add_row(_("Default format"), self.preset)
         self.add_row(
             _("Audio quality"),
             self.create_choice(
@@ -372,17 +382,20 @@ class FormatsPage(Page):
             self.ffmpeg_path,
             self.create_button(_("Locate") + "...", self._locate_ffmpeg),
         )
-        ffmpeg = dialog.requirements.ffmpeg if dialog.requirements else None
-        self.add_note(
-            _("In use: {0}").format(ffmpeg.ffmpeg if ffmpeg else _("not found")),
-            can_be_long=True,
-        )
+        self.ffmpeg_note = self.add_note("", can_be_long=True)
+        self.set_ffmpeg(dialog.requirements.ffmpeg if dialog.requirements else None)
         self.install_button = self.create_button(
             _("Install or update FFmpeg"),
-            lambda: dialog.accept(PreferencesDialog.INSTALL_FFMPEG),
+            dialog.start_ffmpeg_installation,
         )
-        self.install_button.Enable(dialog.can_update and get_install_size() is not None)
         self.add_buttons(self.install_button)
+
+    def set_ffmpeg(self, ffmpeg: FFmpegLocation | None) -> None:
+        """Show the FFmpeg that yt-dlg is using."""
+        path = str(ffmpeg.ffmpeg) if ffmpeg else _("not found")
+        self.ffmpeg_note.SetLabel(
+            wx.Control.EscapeMnemonics(_("In use: {0}").format(path))
+        )
 
     def _locate_ffmpeg(self) -> None:
         with wx.FileDialog(
@@ -505,21 +518,22 @@ class AdvancedPage(Page):
         super().__init__(parent)
 
         self.add_section(_("CLI Backend"))
-        update_button = self.create_button(
-            _("Update"), lambda: dialog.accept(PreferencesDialog.UPDATE_BACKEND)
+        self.update_button = self.create_button(
+            _("Update"),
+            lambda: dialog.start_update(self.backend.GetStringSelection()),
         )
-        update_button.Enable(
-            dialog.can_update and not dialog.opt_manager.options["disable_update"]
+        self.backend = self.create_choice(
+            "cli_backend",
+            # The name is the same in all the languages
+            {YTDLP_BIN: YTDLP_BIN, YOUTUBEDL_BIN: YOUTUBEDL_BIN},
         )
-        self.add_row(
-            _("Program"),
-            self.create_choice(
-                "cli_backend",
-                # The name is the same in all the languages
-                {YTDLP_BIN: YTDLP_BIN, YOUTUBEDL_BIN: YOUTUBEDL_BIN},
-            ),
-            update_button,
+        self.add_row(_("Program"), self.backend, self.update_button)
+        self.backend_note = self.add_note(
+            _("It may fail on some sites, yt-dlp is recommended")
         )
+        # The other controls don't move when it's shown
+        item = self._sizer.GetItem(self.backend_note)
+        item.SetFlag(item.GetFlag() | wx.RESERVE_SPACE_EVEN_IF_HIDDEN)
         self.add_row(
             _("Simultaneous downloads"), self.create_spin("workers_number", 1, 20)
         )
@@ -539,6 +553,9 @@ class AdvancedPage(Page):
                 ),
                 self.create_button(_("Clear log"), log_manager.clear),
             )
+
+    def refresh(self) -> None:
+        self.backend_note.Show(self.backend.GetStringSelection() == YOUTUBEDL_BIN)
 
 
 class CategoryList(dv.DataViewListCtrl):
@@ -572,14 +589,17 @@ class CategoryList(dv.DataViewListCtrl):
 class PreferencesDialog(wx.Dialog):
     """Preferences grouped by category.
 
-    Attributes:
-        action: What to do after accepting the dialog. The updates
-            show their progress in the main window.
+    The updates don't close the dialog, on_backend_event() must be called with their
+    events to show the progress and the result.
+
+    Args:
+        update_backend: Called with the name of the CLI Backend to update, returns
+            True if the update has started.
+
+        install_ffmpeg: Called with this dialog, returns True if the installation has
+            started. The user can reject it.
 
     """
-
-    UPDATE_BACKEND = "update_backend"
-    INSTALL_FFMPEG = "install_ffmpeg"
 
     MIN_SIZE = (600, 420)
 
@@ -590,6 +610,8 @@ class PreferencesDialog(wx.Dialog):
         log_manager: LogManager | None = None,
         requirements: RequirementsChecked | None = None,
         can_update: bool = True,
+        update_backend: Callable[[str], bool] | None = None,
+        install_ffmpeg: Callable[[wx.Window], bool] | None = None,
     ):
         super().__init__(
             parent,
@@ -601,7 +623,8 @@ class PreferencesDialog(wx.Dialog):
         self.log_manager = log_manager
         self.requirements = requirements
         self.can_update = can_update
-        self.action: str | None = None
+        self._update_backend = update_backend
+        self._install_ffmpeg = install_ffmpeg
 
         self.book = wx.Simplebook(self)
         self.pages: list[Page] = []
@@ -617,6 +640,10 @@ class PreferencesDialog(wx.Dialog):
             self.pages.append(page)
             self.book.AddPage(page, label)
             page.load(opt_manager.options)
+
+        self.formats_page: FormatsPage = self.pages[2]  # type: ignore
+        self.advanced_page: AdvancedPage = self.pages[-1]  # type: ignore
+        self._set_updating(False)
 
         self.categories = CategoryList(
             self,
@@ -641,7 +668,17 @@ class PreferencesDialog(wx.Dialog):
 
         buttons = wx.BoxSizer(wx.HORIZONTAL)
         buttons.Add(reset_button, 0, wx.ALIGN_CENTER_VERTICAL)
-        buttons.AddStretchSpacer(1)
+        # Result of the updates, it does not widen the dialog
+        self.status = wx.StaticText(
+            self, style=wx.ST_ELLIPSIZE_END | wx.ST_NO_AUTORESIZE
+        )
+        self.status.SetMinSize(wx.Size(1, -1))
+        buttons.Add(
+            self.status,
+            1,
+            wx.ALIGN_CENTER_VERTICAL | wx.LEFT | wx.RIGHT,
+            self.FromDIP(MEDIUM),
+        )
         buttons.Add(dialog_buttons, 0, wx.ALIGN_CENTER_VERTICAL)
 
         sizer = wx.BoxSizer(wx.VERTICAL)
@@ -684,12 +721,72 @@ class PreferencesDialog(wx.Dialog):
         elif row != self.book.GetSelection():
             self.book.SetSelection(row)
 
-    def accept(self, action: str | None = None) -> None:
+    def start_update(self, name: str) -> None:
+        """Update the CLI Backend without closing the dialog.
+
+        The options are not changed, the user can still cancel them.
+
+        """
+        if self._update_backend is None:
+            return
+
+        if self._update_backend(name):
+            self._set_updating(True)
+            self._set_status(_("Downloading {0}...").format(name))
+        else:
+            self._set_status(
+                _("Download in progress. Please wait for all downloads to complete")
+            )
+
+    def start_ffmpeg_installation(self) -> None:
+        """Install FFmpeg without closing the dialog or changing the options."""
+        if self._install_ffmpeg is not None and self._install_ffmpeg(self):
+            self._set_updating(True)
+            self._set_status(_("Downloading {0}...").format("FFmpeg"))
+
+    def on_backend_event(self, event: Event) -> None:
+        """Show the progress and the result of the updates."""
+        if isinstance(event, UpdateFinished):
+            self._set_updating(False)
+        elif isinstance(event, RequirementsChecked):
+            self.formats_page.set_ffmpeg(event.ffmpeg)
+        elif (
+            isinstance(event, (UpdateProgress, UpdateSucceeded, UpdateFailed))
+            and event.component is not Component.APP
+        ):
+            # Only the CLI Backend has a name
+            name = getattr(event, "name", "") or "FFmpeg"
+
+            if isinstance(event, UpdateProgress):
+                text = _("Downloading {0}: {1}%").format(name, event.percent)
+            elif isinstance(event, UpdateSucceeded):
+                text = _("{0} was installed").format(name)
+            else:
+                text = _("Failed to install {0}: {1}").format(
+                    name, translate(event.message)
+                )
+
+            self._set_status(text)
+
+    def _set_updating(self, is_updating: bool) -> None:
+        """Only one update at the same time is possible."""
+        can_update = self.can_update and not is_updating
+        self.advanced_page.update_button.Enable(
+            can_update and not self.opt_manager.options["disable_update"]
+        )
+        self.formats_page.install_button.Enable(
+            can_update and get_install_size() is not None
+        )
+
+    def _set_status(self, text: str) -> None:
+        self.status.SetLabel(wx.Control.EscapeMnemonics(text))
+        self.status.SetToolTip(text)
+
+    def accept(self) -> None:
         """Change the options and close the dialog."""
         for page in self.pages:
             page.save(self.opt_manager.options)
 
-        self.action = action
         self.EndModal(wx.ID_OK)
 
     def reset_page(self, page: Page) -> None:

@@ -693,3 +693,54 @@ msgstr "OK"
 #: youtube_dl_gui/widgets.py:758
 msgid "Log Viewer"
 msgstr "Prohlížeč záznamu událostí"
+
+msgid "History"
+msgstr "Historie"
+
+msgid "License"
+msgstr "Licence"
+
+msgid "Maintainer"
+msgstr "Správce"
+
+msgid "Project"
+msgstr "Projekt"
+
+msgid "Forked from"
+msgstr "Fork projektu"
+
+msgid "Original project"
+msgstr "Původní projekt"
+
+msgid "Last version"
+msgstr "Poslední verze"
+
+msgid "Author"
+msgstr "Autor"
+
+msgid "This version continues the work of the original project and its developers."
+msgstr "Tato verze navazuje na práci původního projektu a jeho vývojářů."
+
+msgid "Updates"
+msgstr "Aktualizace"
+
+msgid "Look for new versions of yt-dlg"
+msgstr "Hledat nové verze yt-dlg"
+
+msgid "{0} is available"
+msgstr "Je dostupná verze {0}"
+
+msgid "{0} is available, use your package manager"
+msgstr "Je dostupná verze {0}, použijte správce balíčků"
+
+msgid "{0} will be installed when you close the window"
+msgstr "{0} se nainstaluje po zavření okna"
+
+msgid "Update it with your package manager"
+msgstr "Aktualizujte jej pomocí správce balíčků"
+
+msgid "A cross platform front-end GUI for yt-dlp, also compatible with youtube-dl, written in wxPython Phoenix"
+msgstr "Multiplatformní grafické rozhraní pro yt-dlp, kompatibilní také s youtube-dl, napsané ve wxPython Phoenix"
+
+msgid "It may fail on some sites, yt-dlp is recommended"
+msgstr "Na některých stránkách může selhat; doporučuje se yt-dlp"

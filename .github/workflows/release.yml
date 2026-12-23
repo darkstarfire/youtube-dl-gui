@@ -5,6 +5,10 @@ on:
     tags:
       - 'v*'
 
+permissions:
+  # Create the release and upload its files
+  contents: write
+
 jobs:
   build_windows_exe:
     runs-on: windows-latest
@@ -107,6 +111,8 @@ jobs:
         asset_name: SHA2-256SUMS
         asset_content_type: text/plain
   publish_pypi:
+    # The project of PyPI belongs to the original project
+    if: github.repository == 'oleksis/youtube-dl-gui'
     needs: build_ubuntu_bdist
     runs-on: ubuntu-latest
     steps:

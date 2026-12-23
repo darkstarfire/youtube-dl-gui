@@ -52,13 +52,10 @@ from pathlib import Path
 
 from setuptools import Command, setup
 
-try:
-    import youtube_dl_gui
-except ModuleNotFoundError:
-    # For editable mode
-    HERE = Path(__file__).resolve().parent
-    sys.path.insert(0, str(HERE))
-    import youtube_dl_gui
+# Use the version of this directory, even if there is another one installed
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import youtube_dl_gui  # noqa: E402
 
 PYINSTALLER = len(sys.argv) >= 2 and sys.argv[1] == "pyinstaller"
 
@@ -206,14 +203,14 @@ class BuildPyinstallerBin(Command):
                             "000004b0",
                             [
                                 StringStruct(
-                                    "CompanyName", youtube_dl_gui.__mcontact__
+                                    "CompanyName", youtube_dl_gui.__maintainer__
                                 ),
                                 StringStruct("FileDescription", DESCRIPTION),
                                 StringStruct("FileVersion", version2str()),
                                 StringStruct("InternalName", "yt-dlg.exe"),
                                 StringStruct(
                                     "LegalCopyright",
-                                    f"{youtube_dl_gui.__projecturl__}LICENSE",
+                                    f"{youtube_dl_gui.__githuburl__}blob/master/LICENSE",
                                 ),
                                 StringStruct("OriginalFilename", "yt-dlg.exe"),
                                 StringStruct("ProductName", youtube_dl_gui.__appname__),
@@ -335,12 +332,11 @@ if __name__ == "__main__":
         project_urls={
             "Source": youtube_dl_gui.__githuburl__,
             "Tracker": f"{youtube_dl_gui.__githuburl__}issues",
-            "Funding": f"{youtube_dl_gui.__projecturl__}donate.html",
+            "Original project": youtube_dl_gui.__originalurl__,
         },
         author=youtube_dl_gui.__author__,
         author_email=youtube_dl_gui.__contact__,
         maintainer=youtube_dl_gui.__maintainer__,
-        maintainer_email=youtube_dl_gui.__mcontact__,
         license=youtube_dl_gui.__license__,
         packages=[youtube_dl_gui.__packagename__],
         install_requires=[

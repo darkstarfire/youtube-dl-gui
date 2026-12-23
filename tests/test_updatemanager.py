@@ -102,13 +102,29 @@ class TestUpdateThread(TempDirTestCase):
             ["UpdateStarted backend", "UpdateSucceeded backend", "UpdateFinished"],
         )
 
+    def test_other_backend(self):
+        """It's not always the selected one, the options are not accepted yet."""
+        self.publish()
+        self.options["cli_backend"] = YOUTUBEDL_BIN
+        self.update(cli_backend=YTDLP_BIN)
+        self.assertEqual(self.backend.read_bytes(), self.NEW)
+        self.assertEqual({event.name for event in self.events[:2]}, {YTDLP_BIN})
+        self.assertEqual(self.options["cli_backend"], YOUTUBEDL_BIN)
+
     def test_quiet(self):
         self.publish()
         self.update(quiet=True)
         self.assertNotIn("UpdateFinished", self.get_signals())
 
+    def test_youtube_dl_nightly(self):
+        """The stable releases of youtube-dl are too old."""
+        self.assertEqual(
+            UpdateThread.LATEST_YOUTUBE_DL_API,
+            "https://api.github.com/repos/ytdl-org/ytdl-nightly/releases/latest",
+        )
+
     def test_checksums_file(self):
-        """youtube-dl releases don't have the digest of the assets."""
+        """Some releases don't have the digest of the assets."""
         self.options["cli_backend"] = YOUTUBEDL_BIN
         release = json.loads(DATA_JSON)
         assets = {asset["name"]: asset for asset in release["assets"]}

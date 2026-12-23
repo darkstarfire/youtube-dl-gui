@@ -10,6 +10,7 @@ import wx.adv
 # noinspection PyPep8Naming
 from pubsub import pub as Publisher
 
+from .aboutdialog import AboutDialog
 from .controller import EVENT_TOPIC, ITEMS_TOPIC, LIST_TOPIC, QueueController
 from .darktheme import (
     apply_theme,
@@ -19,10 +20,12 @@ from .darktheme import (
     refresh_widgets,
 )
 from .events import (
+    AppUpdateReady,
     Component,
     Event,
     QueueFinished,
     QueueStopping,
+    ReleaseFound,
     RequirementsChecked,
     UpdateFailed,
     UpdateProgress,
@@ -30,14 +33,7 @@ from .events import (
     UpdateSucceeded,
 )
 from .ffmpegmanager import FFMPEG_BIN, FFmpegLocation, get_install_size
-from .info import (
-    __appname__,
-    __author__,
-    __descriptionfull__,
-    __licensefull__,
-    __maintainer__,
-    __projecturl__,
-)
+from .info import __appname__
 from .labels import get_summary, get_title, translate
 from .logmanager import LogManager
 from .models import DownloadItem, DownloadState, PreviewState
@@ -56,7 +52,6 @@ from .utils import (
     open_file,
     shutdown_sys,
 )
-from .version import __version__
 from .widgets import ClipDialog, LogGUI, MessageDialog, ShutdownDialog
 
 _: Callable[[str], str] = wx.GetTranslation
@@ -107,7 +102,12 @@ class MainFrame(wx.Frame):
         self._message_timer = wx.Timer(self)
         # Buttons and handler of the visible notice
         self._notice = ""
-        self._notice_handlers: dict[int, Callable[[], None]] = {}
+        self._notice_handlers: dict[int, Callable[[], Any]] = {}
+        # New version of yt-dlg, and if its notice has not been closed yet
+        self._release: ReleaseFound | None = None
+        self._is_release_unread = False
+        # Open dialog, it shows the updates that the user starts from it
+        self._preferences: PreferencesDialog | None = None
 
         app_icon_path = get_icon_file()
         if app_icon_path:
@@ -625,6 +625,13 @@ class MainFrame(wx.Frame):
         self._append(
             menu, _("Install or update FFmpeg"), self.install_ffmpeg, can_update
         )
+        if self._release is not None and self._release.can_install:
+            self._append(
+                menu,
+                _("Update {0}").format(__appname__),
+                self._update_app,
+                self.controller.can_update_app,
+            )
         menu.AppendSeparator()
         self._append(menu, _("View Log"), self.show_log)
         self._append(menu, _("About"), self._show_about)
@@ -632,7 +639,13 @@ class MainFrame(wx.Frame):
 
     # Third party binaries
 
-    def update_backend(self) -> None:
+    def update_backend(self, name: str = "") -> bool:
+        """Update a CLI Backend, the selected one by default.
+
+        Returns:
+            True if the update has started.
+
+        """
         if self.opt_manager.options["disable_update"]:
             self._show_error(
                 _(
@@ -640,11 +653,20 @@ class MainFrame(wx.Frame):
                     "Please use the system's package manager to update the CLI Backend."
                 )
             )
-        else:
-            self._start_update(self.controller.update_backend)
+            return False
 
-    def install_ffmpeg(self) -> None:
-        """Download FFmpeg, this is the only way to replace a working one."""
+        return self._start_update(lambda: self.controller.update_backend(name))
+
+    def install_ffmpeg(self, parent: wx.Window | None = None) -> bool:
+        """Download FFmpeg, this is the only way to replace a working one.
+
+        Args:
+            parent: Window that asks for the installation, this one by default.
+
+        Returns:
+            True if the installation has started.
+
+        """
         requirements = self.controller.requirements
         ffmpeg = requirements.ffmpeg if requirements else None
 
@@ -657,18 +679,23 @@ class MainFrame(wx.Frame):
                     "It has priority over the downloaded one. Download anyway?"
                 ).format(ffmpeg.ffmpeg),
                 "FFmpeg",
+                parent,
             )
         ):
-            self._start_update(self.controller.install_ffmpeg)
+            return self._start_update(self.controller.install_ffmpeg)
 
-    def _start_update(self, start: Callable[[], bool]) -> None:
+        return False
+
+    def _start_update(self, start: Callable[[], bool]) -> bool:
         if start():
             self._dismiss_notice()
             self._update_actions()
-        else:
-            self._set_message(
-                _("Download in progress. Please wait for all downloads to complete")
-            )
+            return True
+
+        self._set_message(
+            _("Download in progress. Please wait for all downloads to complete")
+        )
+        return False
 
     def _locate_ffmpeg(self) -> None:
         with wx.FileDialog(
@@ -683,7 +710,10 @@ class MainFrame(wx.Frame):
                 self.controller.check_requirements()
 
     def _on_backend_event(self, event: Event) -> None:
-        if not isinstance(event, RequirementsChecked):
+        if self._preferences is not None:
+            self._preferences.on_backend_event(event)
+
+        if not isinstance(event, (RequirementsChecked, ReleaseFound)):
             # The next message is visible until something else happens
             self._message_timer.Stop()
 
@@ -694,8 +724,8 @@ class MainFrame(wx.Frame):
         elif isinstance(event, QueueFinished):
             self._on_queue_finished(event)
         elif isinstance(event, (UpdateStarted, UpdateProgress, UpdateSucceeded)):
-            is_ffmpeg = event.component is Component.FFMPEG
-            name = "FFmpeg" if is_ffmpeg else self.opt_manager.options["cli_backend"]
+            name = getattr(event, "name", "")
+            name = name or self._get_component_name(event.component)
 
             if isinstance(event, UpdateProgress):
                 self._message = _("Downloading {0}: {1}%").format(name, event.percent)
@@ -705,17 +735,41 @@ class MainFrame(wx.Frame):
                 self._message = _("{0} was installed").format(name)
         elif isinstance(event, UpdateFailed):
             self._message = ""
-            is_ffmpeg = event.component is Component.FFMPEG
-            name = "FFmpeg" if is_ffmpeg else self.opt_manager.options["cli_backend"]
+            backend = event.name
+            name = backend or self._get_component_name(event.component)
+            retry: Callable[[], Any] = {
+                Component.BACKEND: lambda: self.update_backend(backend),
+                Component.FFMPEG: self.install_ffmpeg,
+                Component.APP: self._update_app,
+            }[event.component]
             self._show_error(
                 _("Failed to install {0}: {1}").format(name, translate(event.message)),
-                (
-                    _("Try again"),
-                    self.install_ffmpeg if is_ffmpeg else self.update_backend,
+                (_("Try again"), retry),
+            )
+        elif isinstance(event, ReleaseFound):
+            self._release = event
+            self._is_release_unread = True
+
+            if self._notice == "release":
+                self._dismiss_notice()
+
+            self._show_release()
+        elif isinstance(event, AppUpdateReady):
+            self._message = ""
+            self._show_notice(
+                "app",
+                _("{0} will be installed when you close the window").format(
+                    f"{__appname__} {event.update.version}"
                 ),
+                wx.ICON_INFORMATION,
+                (_("Close"), self._close_notice),
             )
 
         self._update_actions()
+
+    def _get_component_name(self, component: Component) -> str:
+        names = {Component.FFMPEG: "FFmpeg", Component.APP: __appname__}
+        return names.get(component) or self.opt_manager.options["cli_backend"]
 
     def _on_queue_finished(self, event: QueueFinished) -> None:
         if event.stopped:
@@ -771,7 +825,7 @@ class MainFrame(wx.Frame):
                     _("Failed to locate CLI Backend and updates are disabled"),
                     wx.ICON_ERROR,
                     # Without buttons wx adds one with an icon of the system
-                    (_("Close"), self._dismiss_notice),
+                    (_("Close"), self._close_notice),
                 )
             else:
                 self._show_notice(
@@ -781,7 +835,9 @@ class MainFrame(wx.Frame):
                     (_("Install now"), self.update_backend),
                 )
         elif requirements.ffmpeg is None:
-            buttons = [(_("Locate") + "...", self._locate_ffmpeg)]
+            buttons: list[tuple[str, Callable[[], Any]]] = [
+                (_("Locate") + "...", self._locate_ffmpeg)
+            ]
 
             if get_install_size() is not None:
                 buttons.append((_("Install"), self.install_ffmpeg))
@@ -792,24 +848,65 @@ class MainFrame(wx.Frame):
                 _("No FFmpeg: MP3 and HD may fail"),
                 wx.ICON_WARNING,
                 *buttons,
-                (_("Ignore"), self._dismiss_notice),
+                (_("Ignore"), self._close_notice),
             )
-        elif self._notice in ("backend", "ffmpeg"):
-            self._dismiss_notice()
+        else:
+            if self._notice in ("backend", "ffmpeg"):
+                self._dismiss_notice()
+
+            self._show_release()
+
+    def _show_release(self) -> None:
+        """Notify the new version, the other notices are more important."""
+        release = self._release
+
+        if release is None or not self._is_release_unread or self._notice:
+            return
+
+        name = f"{__appname__} {release.version}"
+        learn_more = (
+            _("Learn more"),
+            lambda: wx.LaunchDefaultBrowser(release.url),
+        )
+
+        if release.can_install:
+            text = _("{0} is available").format(name)
+            buttons = [(_("Update"), self._update_app), learn_more]
+        else:
+            text = _("{0} is available, use your package manager").format(name)
+            buttons = [learn_more]
+
+        self._show_notice(
+            "release",
+            text,
+            wx.ICON_INFORMATION,
+            *buttons,
+            (_("Close"), self._close_release),
+        )
+
+    def _close_release(self) -> None:
+        self._is_release_unread = False
+        self._dismiss_notice()
+
+    def _update_app(self) -> None:
+        """Download the new version. It's installed when the window is closed."""
+        self._is_release_unread = False
+        self._dismiss_notice()
+        self.controller.update_app()
 
     @staticmethod
     def _open_ffmpeg_help() -> None:
         wx.LaunchDefaultBrowser(FFMPEG_HELP_URL)
 
     def _show_error(
-        self, message: str, *buttons: tuple[str, Callable[[], None]]
+        self, message: str, *buttons: tuple[str, Callable[[], Any]]
     ) -> None:
         self._show_notice(
             "error",
             message,
             wx.ICON_ERROR,
             *buttons,
-            (_("Close"), self._dismiss_notice),
+            (_("Close"), self._close_notice),
         )
 
     def _show_notice(
@@ -817,7 +914,7 @@ class MainFrame(wx.Frame):
         name: str,
         message: str,
         icon: int,
-        *buttons: tuple[str, Callable[[], None]],
+        *buttons: tuple[str, Callable[[], Any]],
     ) -> None:
         self._dismiss_notice()
         self._notice = name
@@ -844,6 +941,11 @@ class MainFrame(wx.Frame):
         if self.info_bar.IsShown():
             self.info_bar.Dismiss()
 
+    def _close_notice(self) -> None:
+        """Close the notice, there can be another one waiting."""
+        self._dismiss_notice()
+        self._show_release()
+
     def _on_notice_button(self, event: wx.CommandEvent) -> None:
         handler = self._notice_handlers.get(event.GetId())
 
@@ -855,8 +957,10 @@ class MainFrame(wx.Frame):
 
     # Other windows
 
-    def _confirm(self, message: str, title: str) -> bool:
-        with MessageDialog(self, message, title, self._dark_mode) as dialog:
+    def _confirm(
+        self, message: str, title: str, parent: wx.Window | None = None
+    ) -> bool:
+        with MessageDialog(parent or self, message, title, self._dark_mode) as dialog:
             return dialog.ShowModal() == wx.ID_YES
 
     def show_preferences(self) -> None:
@@ -869,10 +973,17 @@ class MainFrame(wx.Frame):
             self.log_manager,
             controller.requirements,
             can_update=not (controller.is_running or controller.is_updating),
+            update_backend=self.update_backend,
+            install_ffmpeg=self.install_ffmpeg,
         ) as dialog:
-            accepted = dialog.ShowModal() == wx.ID_OK
+            self._preferences = dialog
+
+            try:
+                accepted = dialog.ShowModal() == wx.ID_OK
+            finally:
+                self._preferences = None
+
             self.opt_manager.options["opts_win_size"] = dialog.GetSize().Get()
-            action = dialog.action
 
         if accepted:
             if self.opt_manager.options["theme"] != theme:
@@ -881,11 +992,7 @@ class MainFrame(wx.Frame):
             self.load_options()
             self._notice = ""
             controller.check_requirements()
-
-        if action == PreferencesDialog.UPDATE_BACKEND:
-            self.update_backend()
-        elif action == PreferencesDialog.INSTALL_FFMPEG:
-            self.install_ffmpeg()
+            controller.check_releases()
 
     def show_log(self) -> None:
         if self.log_manager is None:
@@ -897,22 +1004,8 @@ class MainFrame(wx.Frame):
             log_window.Show()
 
     def _show_about(self) -> None:
-        info = wx.adv.AboutDialogInfo()
-
-        if self.app_icon is not None:
-            info.SetIcon(self.app_icon)
-
-        info.SetName(__appname__)
-        info.SetVersion(__version__)
-        info.SetDescription(__descriptionfull__)
-        info.SetWebSite(__projecturl__)
-        info.SetLicense(__licensefull__)
-        info.AddDeveloper(
-            f"{__author__}\n{__maintainer__}\n"
-            + _("see AUTHORS file for the complete list.")
-        )
-
-        wx.adv.AboutBox(info)
+        with AboutDialog(self, self.app_icon, self._dark_mode) as dialog:
+            dialog.ShowModal()
 
     def _is_queue_focused(self) -> bool:
         """Return True if the focus is in the list or in a button of its rows."""

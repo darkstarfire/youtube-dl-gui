@@ -15,21 +15,37 @@ import wx
 # noinspection PyPep8Naming
 from pubsub import pub as Publisher
 
+from .binaries import BinaryError
 from .downloadmanager import DownloadManager
 from .events import (
+    AppUpdateReady,
+    Component,
     Event,
     ItemChanged,
     PreviewLoaded,
     QueueFinished,
     RequirementsChecked,
+    UpdateFailed,
     UpdateFinished,
     UpdateProgress,
     UpdateSucceeded,
 )
 from .links import is_url
-from .models import DownloadItem, DownloadList, DownloadState, PreviewState
+from .models import (
+    DownloadItem,
+    DownloadList,
+    DownloadState,
+    PreviewState,
+    StagedUpdate,
+)
 from .parsers import OptionsParser
 from .preview import PreviewLoader, get_reuse_key
+from .selfupdate import (
+    AppUpdateThread,
+    ReleaseChecker,
+    install_update,
+    remove_leftovers,
+)
 from .updatemanager import RequirementsThread, UpdateThread
 
 if TYPE_CHECKING:
@@ -68,6 +84,10 @@ class QueueController:
         self._options_parser = OptionsParser()
         self._manager: DownloadManager | None = None
         self._update_thread: UpdateThread | None = None
+        self._release_checker: ReleaseChecker | None = None
+        self._app_update_thread: AppUpdateThread | None = None
+        # Installed when yt-dlg is closed
+        self._app_update: StagedUpdate | None = None
         self._preview_loader = PreviewLoader(self.emit)
         self._object_ids = count(1)
         # Active items that will be removed when their process ends
@@ -150,6 +170,11 @@ class QueueController:
             self._request_previews()
         elif isinstance(event, UpdateSucceeded):
             self.check_requirements()
+        elif isinstance(event, AppUpdateReady):
+            self._app_update_thread = None
+            self._app_update = event.update
+        elif isinstance(event, UpdateFailed) and event.component is Component.APP:
+            self._app_update_thread = None
 
         Publisher.sendMessage(EVENT_TOPIC, event=event)
 
@@ -455,9 +480,14 @@ class QueueController:
         """Look for the binaries, the result is a RequirementsChecked event."""
         RequirementsThread(self.opt_manager.options, self.emit)
 
-    def update_backend(self) -> bool:
-        """Update the CLI Backend. Returns False if it's not possible now."""
-        return self._update()
+    def update_backend(self, name: str = "") -> bool:
+        """Update a CLI Backend, the selected one by default.
+
+        Returns:
+            False if it's not possible now.
+
+        """
+        return self._update(cli_backend=name)
 
     def install_ffmpeg(self) -> bool:
         """Install or update FFmpeg. Returns False if it's not possible now."""
@@ -478,10 +508,64 @@ class QueueController:
         self._update_thread = UpdateThread(self.opt_manager, self.emit, **kwargs)
         return True
 
+    # yt-dlg
+
+    def check_releases(self) -> None:
+        """Start or stop looking for new versions, it depends on the options.
+
+        The result is a ReleaseFound event, only if there is a new version.
+
+        """
+        if self._release_checker is None and self.can_update_app:
+            remove_leftovers()
+
+        if not self.opt_manager.options["check_releases"]:
+            if self._release_checker is not None:
+                self._release_checker.cancel()
+                self._release_checker = None
+        elif self._release_checker is None:
+            self._release_checker = ReleaseChecker(self.opt_manager.options, self.emit)
+
+    @property
+    def can_update_app(self) -> bool:
+        """False if the new version is being downloaded or it's ready."""
+        return self._app_update_thread is None and self._app_update is None
+
+    def update_app(self) -> None:
+        """Download the new version, the videos can be downloaded at the same time."""
+        if self.can_update_app:
+            self._app_update_thread = AppUpdateThread(self.emit)
+
+    def install_app_update(self) -> None:
+        """Replace yt-dlg if there is a new version ready.
+
+        Call it after close(), when nothing else has to be imported.
+
+        """
+        update, self._app_update = self._app_update, None
+
+        if update is None:
+            return
+
+        try:
+            install_update(update)
+        except (BinaryError, OSError) as error:
+            # There is no window to show it, yt-dlg will notify the version again
+            if self.log_manager is not None:
+                self.log_manager.log(f"Failed to install yt-dlg: {error}")
+
     def close(self) -> None:
         """Stop all the threads."""
         with self._events_lock:
             self._closed = True
+
+        if self._release_checker is not None:
+            self._release_checker.cancel()
+
+        if self._app_update_thread is not None:
+            self._app_update_thread.cancel()
+            # Only to delete the incomplete file, it's not important
+            self._app_update_thread.join(1)
 
         self._preview_loader.cancel_all()
 

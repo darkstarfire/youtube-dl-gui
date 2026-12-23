@@ -18,6 +18,7 @@ sys.path.insert(0, str(PATH.parent))
 
 from tests.test_mainframe import OptionsTestCase
 from youtube_dl_gui import (
+    aboutdialog,
     labels,
     mainframe,
     optionsframe,
@@ -25,7 +26,8 @@ from youtube_dl_gui import (
     queuepanel,
     widgets,
 )
-from youtube_dl_gui.events import RequirementsChecked
+from youtube_dl_gui.events import ReleaseFound, RequirementsChecked
+from youtube_dl_gui.utils import YOUTUBEDL_BIN
 
 PACKAGE = PATH.parent / "youtube_dl_gui"
 CATALOGS = {path.parts[-3]: path for path in PACKAGE.glob("locale/*/LC_MESSAGES/*.po")}
@@ -141,7 +143,15 @@ class TestLongTexts(OptionsTestCase):
 
     def setUp(self):
         super().setUp()
-        for module in (labels, mainframe, optionsframe, panels, queuepanel, widgets):
+        for module in (
+            aboutdialog,
+            labels,
+            mainframe,
+            optionsframe,
+            panels,
+            queuepanel,
+            widgets,
+        ):
             patcher = mock.patch.object(
                 module, "_", lambda text: text + "\u0436" * (len(text) * 2 // 5 + 1)
             )
@@ -172,6 +182,26 @@ class TestLongTexts(OptionsTestCase):
         window.Layout()
         self.assertEqual(self.get_cut_controls(window), [])
 
+    def test_release_notice(self):
+        for can_install in (True, False):
+            window = mainframe.MainFrame(self.opt_manager)
+            window._on_backend_event(ReleaseFound("10.10.10", "url", can_install))
+            window.SetSize(window.GetMinSize())
+            window.Layout()
+            with self.subTest(can_install=can_install):
+                self.assertTrue(window.info_bar.IsShown())
+                self.assertEqual(self.get_cut_controls(window), [])
+
+    def test_about(self):
+        dialog = aboutdialog.AboutDialog(self.frame)
+        # The pages don't have a size until then
+        dialog.Show()
+        for index in range(dialog.book.GetPageCount()):
+            dialog.book.SetSelection(index)
+            dialog.Layout()
+            with self.subTest(page=index):
+                self.assertEqual(self.get_cut_controls(dialog), [])
+
     def test_status(self):
         """The status of a row is not cut in the smallest window."""
         window = mainframe.MainFrame(self.opt_manager)
@@ -187,6 +217,8 @@ class TestLongTexts(OptionsTestCase):
             )
 
     def test_preferences(self):
+        # It has a note
+        self.options["cli_backend"] = YOUTUBEDL_BIN
         dialog = optionsframe.PreferencesDialog(self.frame, self.opt_manager)
         dialog.SetSize(dialog.GetMinSize())
         for index, page in enumerate(dialog.pages):

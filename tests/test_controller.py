@@ -13,17 +13,26 @@ sys.path.insert(0, str(PATH.parent))
 from pubsub import pub as Publisher
 
 from youtube_dl_gui import controller as module
+from youtube_dl_gui.binaries import BinaryError
 from youtube_dl_gui.controller import QueueController
 from youtube_dl_gui.events import (
+    AppUpdateReady,
     Component,
     ItemChanged,
     PreviewLoaded,
     QueueFinished,
     RequirementsChecked,
+    UpdateFailed,
     UpdateFinished,
     UpdateProgress,
 )
-from youtube_dl_gui.models import DownloadState, DownloadUpdate, Preview, PreviewState
+from youtube_dl_gui.models import (
+    DownloadState,
+    DownloadUpdate,
+    Preview,
+    PreviewState,
+    StagedUpdate,
+)
 from youtube_dl_gui.optionsmanager import OptionsManager
 
 
@@ -39,6 +48,10 @@ class ControllerTestCase(unittest.TestCase):
             "PreviewLoader",
             "UpdateThread",
             "RequirementsThread",
+            "ReleaseChecker",
+            "AppUpdateThread",
+            "install_update",
+            "remove_leftovers",
         ):
             patcher = mock.patch.object(module, name)
             setattr(self, name, patcher.start())
@@ -67,6 +80,63 @@ class ControllerTestCase(unittest.TestCase):
 
     def get_urls(self) -> str:
         return "".join(i.url[-1] for i in self.controller.downloads.get_items())
+
+
+class TestAppUpdate(ControllerTestCase):
+    UPDATE = StagedUpdate("2.1.0", Path("new"), "0" * 64, Path("yt-dlg"))
+
+    def send(self, event):
+        self.controller.emit(event)
+        self.controller.flush()
+
+    def test_checks_depend_on_the_option(self):
+        self.controller.check_releases()
+        self.controller.check_releases()
+        self.ReleaseChecker.assert_called_once()
+
+        self.options.options["check_releases"] = False
+        self.controller.check_releases()
+        self.ReleaseChecker.return_value.cancel.assert_called_once()
+        self.controller.check_releases()
+        self.ReleaseChecker.assert_called_once()
+
+    def test_update_does_not_block_the_downloads(self):
+        self.add(1)
+        self.controller.update_app()
+        self.controller.update_app()
+        self.AppUpdateThread.assert_called_once()
+        self.assertFalse(self.controller.can_update_app)
+        self.assertTrue(self.controller.can_download)
+        self.assertTrue(self.controller.start())
+
+    def test_installed_after_closing(self):
+        self.controller.update_app()
+        self.send(AppUpdateReady(self.UPDATE))
+        self.assertFalse(self.controller.can_update_app)
+
+        # The option can be enabled again, the new file is still needed
+        self.controller.check_releases()
+        self.remove_leftovers.assert_not_called()
+
+        self.controller.close()
+        self.install_update.assert_not_called()
+        self.controller.install_app_update()
+        self.controller.install_app_update()
+        self.install_update.assert_called_once_with(self.UPDATE)
+
+    def test_failed_download(self):
+        self.controller.update_app()
+        self.send(UpdateFailed(Component.APP, "offline"))
+        self.assertTrue(self.controller.can_update_app)
+        self.controller.install_app_update()
+        self.install_update.assert_not_called()
+
+    def test_failed_installation(self):
+        self.controller.log_manager = mock.Mock()
+        self.send(AppUpdateReady(self.UPDATE))
+        self.install_update.side_effect = BinaryError("full disk")
+        self.controller.install_app_update()
+        self.assertIn("full disk", self.controller.log_manager.log.call_args[0][0])
 
 
 class TestEvents(ControllerTestCase):

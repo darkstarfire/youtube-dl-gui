@@ -261,6 +261,9 @@ class OptionsManager:
 
             disable_update (bool): When True the update process will be disabled.
 
+            check_releases (bool): When True look for new versions of yt-dlg
+                periodically. See the selfupdate module.
+
             schema_version (int): Version of the settings file, see _migrate().
 
             preset (str): Selected preset, see the presets module. The options
@@ -343,6 +346,7 @@ class OptionsManager:
             "embed_thumbnail": False,
             "add_metadata": False,
             "disable_update": False,
+            "check_releases": True,
         }
 
         # Set the youtubedl_path again if the disable_update option is set

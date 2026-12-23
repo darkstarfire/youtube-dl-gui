@@ -9,10 +9,16 @@ Note:
 
 __author__ = "Sotiris Papadopoulos"
 __contact__ = "ytubedlg@gmail.com"
-__maintainer__ = "Oleksis Fraga"
-__mcontact__ = "oleksis.fraga@gmail.com"
-__projecturl__ = "https://oleksis.github.io/youtube-dl-gui/"
-__githuburl__ = "https://github.com/oleksis/youtube-dl-gui/"
+__maintainer__ = "darkstarfire"
+__githubrepo__ = "darkstarfire/youtube-dl-gui"
+__githuburl__ = f"https://github.com/{__githubrepo__}/"
+__projecturl__ = __githuburl__
+
+# Project from which this one was forked, and its last version
+__originalmaintainer__ = "Oleksis Fraga"
+__originalrepo__ = "oleksis/youtube-dl-gui"
+__originalurl__ = f"https://github.com/{__originalrepo__}/"
+__originalversion__ = "1.8.6"
 
 __appname__ = "yt-dlg"
 __packagename__ = "youtube_dl_gui"
@@ -20,8 +26,8 @@ __license__ = "UNLICENSE"
 
 __description__ = "Youtube Downloader GUI"
 
-__descriptionfull__ = """A cross platform front-end GUI of the popular
-youtube-dl written in wxPython Phoenix"""
+__descriptionfull__ = """A cross platform front-end GUI for yt-dlp,
+also compatible with youtube-dl, written in wxPython Phoenix"""
 
 __licensefull__ = """
 This is free and unencumbered software released into the public domain.

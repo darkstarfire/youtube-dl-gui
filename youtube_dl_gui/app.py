@@ -145,8 +145,12 @@ def main() -> int:
         return _error
 
     frame.Show()
-    frame.controller.check_requirements()
+    # The frame does not exist after the loop
+    controller = frame.controller
+    controller.check_requirements()
+    controller.check_releases()
 
     app.MainLoop()
+    controller.install_app_update()
 
     return _error

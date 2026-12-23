@@ -139,6 +139,27 @@ class Preview:
 
 
 @dataclass(frozen=True)
+class StagedUpdate:
+    """New executable of yt-dlg, ready to replace the current one.
+
+    Attributes:
+        version: Version of the new executable.
+
+        path: The new executable, in the same directory as the current one.
+
+        sha256: SHA256 of the new executable.
+
+        executable: The current executable.
+
+    """
+
+    version: str
+    path: Path
+    sha256: str
+    executable: Path
+
+
+@dataclass(frozen=True)
 class DownloadUpdate:
     """Changes in a download. The attributes set to None did not change.
 

@@ -7,6 +7,7 @@ the problems using exceptions.
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import re
 import shutil
@@ -26,6 +27,10 @@ CHUNK_SIZE = 1024 * 256
 DOWNLOAD_TIMEOUT = 30  # Seconds without receiving data
 # Some servers reject the default user agent of Python
 USER_AGENT = "binary-installer/1.0"
+
+GITHUB_API = "https://api.github.com/"
+# Asset of the GitHub releases with the SHA256 of the other assets
+CHECKSUMS_FILENAME = "SHA2-256SUMS"
 
 # Called with the downloaded bytes and the total bytes (0 if it's unknown)
 ProgressHook = Callable[[int, int], None]
@@ -139,6 +144,55 @@ def find_checksum(checksums: str, filename: str) -> str:
             return match[1].lower()
 
     raise ChecksumError(_("There is no SHA256 for {0}"), filename)
+
+
+def fetch_latest_release(repository: str) -> dict[str, Any]:
+    """Return the latest release of the GitHub repository ("owner/name").
+
+    GitHub ignores the drafts and the prereleases.
+
+    Raises:
+        BinaryError: If GitHub can't be reached.
+
+        ValueError: If the answer is not the expected one.
+
+    """
+    release = json.loads(fetch(f"{GITHUB_API}repos/{repository}/releases/latest"))
+
+    if not isinstance(release, dict):
+        raise ValueError("The release is not a JSON object")
+
+    return release
+
+
+def get_release_asset(release: dict[str, Any], filename: str) -> tuple[str, str]:
+    """Return the URL and the SHA256 of a file from a GitHub release.
+
+    Raises:
+        ChecksumError: If there is no SHA256 for the file.
+
+        BinaryError: If the release does not have the file.
+
+    """
+    assets: dict[str, dict[str, Any]] = {
+        asset["name"]: asset for asset in release["assets"]
+    }
+
+    if filename not in assets:
+        raise BinaryError(_("The latest release does not have {0}"), filename)
+
+    asset = assets[filename]
+    digest: str = asset.get("digest") or ""
+
+    if digest.startswith("sha256:"):
+        sha256 = digest.split(":", 1)[1]
+    elif CHECKSUMS_FILENAME in assets:
+        checksums_url = assets[CHECKSUMS_FILENAME]["browser_download_url"]
+        sha256 = find_checksum(fetch(checksums_url).decode(), filename)
+    else:
+        raise ChecksumError(_("There is no SHA256 for {0}"), filename)
+
+    return asset["browser_download_url"], sha256
 
 
 def get_sha256(path: Path) -> str:

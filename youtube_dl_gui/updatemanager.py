@@ -13,11 +13,12 @@ from threading import Thread
 from typing import TYPE_CHECKING, Any
 
 from .binaries import (
+    GITHUB_API,
     BinaryError,
-    ChecksumError,
+    ProgressHook,
     download,
     fetch,
-    find_checksum,
+    get_release_asset,
     make_executable,
     temporary_directory,
     verify_sha256,
@@ -34,7 +35,7 @@ from .events import (
     ignore_event,
 )
 from .ffmpegmanager import find_ffmpeg, install_ffmpeg
-from .utils import YOUTUBEDL_BIN, YTDLP_BIN, _, check_path, get_backend_path
+from .utils import YOUTUBEDL_BIN, YTDLP_BIN, check_path, get_backend_path
 
 if TYPE_CHECKING:
     from .optionsmanager import OptionsManager
@@ -43,6 +44,21 @@ if TYPE_CHECKING:
 def get_message(error: Exception) -> str:
     """Return the message of the error, keeping the ones that can be translated."""
     return error.message if isinstance(error, BinaryError) else str(error)
+
+
+def report_progress(emit: EventSink, component: Component) -> ProgressHook:
+    """Return a hook that emits an event only when the percent changes."""
+    last_percent = -1
+
+    def progress(downloaded: int, total: int) -> None:
+        nonlocal last_percent
+        percent = downloaded * 100 // total if total else 0
+
+        if percent != last_percent:
+            last_percent = percent
+            emit(UpdateProgress(component, percent))
+
+    return progress
 
 
 class UpdateThread(Thread):
@@ -56,8 +72,6 @@ class UpdateThread(Thread):
         GITHUB_API (str): URL GitHub API v3
 
         LATEST_YOUTUBE_DL_API (str): See `LATEST_YOUTUBE_DL` attribute
-
-        CHECKSUMS_FILENAME (str): Asset with the SHA256 of the other assets.
 
     Args:
         opt_manager (optionsmanager.OptionsManager): Options manager
@@ -77,14 +91,16 @@ class UpdateThread(Thread):
         reinstall_ffmpeg (bool): If True download FFmpeg even if there
             is a working one.
 
+        cli_backend (str): CLI Backend to update, the selected one by default.
+
     """
 
-    LATEST_YOUTUBE_DL: str = "https://yt-dl.org/latest/"
-    GITHUB_API: str = "https://api.github.com/"
+    # The last stable release of youtube-dl is from 2021, the fixes are only here
+    LATEST_YOUTUBE_DL: str = "https://github.com/ytdl-org/ytdl-nightly/releases/"
+    GITHUB_API: str = GITHUB_API
     LATEST_YOUTUBE_DL_API: str = (
-        GITHUB_API + "repos/ytdl-org/youtube-dl/releases/latest"
+        GITHUB_API + "repos/ytdl-org/ytdl-nightly/releases/latest"
     )
-    CHECKSUMS_FILENAME: str = "SHA2-256SUMS"
 
     def __init__(
         self,
@@ -95,11 +111,14 @@ class UpdateThread(Thread):
         update_backend: bool = True,
         install_ffmpeg: bool = False,
         reinstall_ffmpeg: bool = False,
+        cli_backend: str = "",
     ):
         super().__init__()
         self.opt_manager = opt_manager
         self.download_path: str = opt_manager.options.get("youtubedl_path", ".")
-        self.cli_backend: str = opt_manager.options.get("cli_backend", YOUTUBEDL_BIN)
+        self.cli_backend: str = cli_backend or opt_manager.options.get(
+            "cli_backend", YOUTUBEDL_BIN
+        )
         self.quiet: bool = quiet
         self._emit: EventSink = emit
         self.update_backend: bool = update_backend
@@ -123,28 +142,9 @@ class UpdateThread(Thread):
 
     def get_latest_asset(self) -> tuple[str, str]:
         """Get the URL and the SHA256 of the CLI Backend from the latest release"""
-        latest_json: dict[str, Any] = json.loads(fetch(self.LATEST_YOUTUBE_DL_API))
-        assets: dict[str, dict[str, Any]] = {
-            asset["name"]: asset for asset in latest_json["assets"]
-        }
-
-        if self.cli_backend not in assets:
-            raise BinaryError(
-                _("The latest release does not have {0}"), self.cli_backend
-            )
-
-        asset = assets[self.cli_backend]
-        digest: str = asset.get("digest") or ""
-
-        if digest.startswith("sha256:"):
-            sha256 = digest.split(":", 1)[1]
-        elif self.CHECKSUMS_FILENAME in assets:
-            checksums_url = assets[self.CHECKSUMS_FILENAME]["browser_download_url"]
-            sha256 = find_checksum(fetch(checksums_url).decode(), self.cli_backend)
-        else:
-            raise ChecksumError(_("There is no SHA256 for {0}"), self.cli_backend)
-
-        return asset["browser_download_url"], sha256
+        return get_release_asset(
+            json.loads(fetch(self.LATEST_YOUTUBE_DL_API)), self.cli_backend
+        )
 
     def _update_backend(self) -> None:
         """Replace the CLI Backend only if the new one is valid."""
@@ -159,18 +159,11 @@ class UpdateThread(Thread):
             os.replace(new_file, Path(self.download_path) / self.cli_backend)
 
     def _install_ffmpeg(self) -> None:
-        last_percent = -1
-
-        def progress(downloaded: int, total: int) -> None:
-            nonlocal last_percent
-            percent = downloaded * 100 // total if total else 0
-
-            if percent != last_percent:
-                last_percent = percent
-                self._emit(UpdateProgress(Component.FFMPEG, percent))
-
         self._emit(UpdateStarted(Component.FFMPEG))
-        install_ffmpeg(progress=progress, cancelled=self._cancelled.is_set)
+        install_ffmpeg(
+            progress=report_progress(self._emit, Component.FFMPEG),
+            cancelled=self._cancelled.is_set,
+        )
         self._emit(UpdateSucceeded(Component.FFMPEG))
 
     def _is_ffmpeg_missing(self) -> bool:
@@ -182,14 +175,18 @@ class UpdateThread(Thread):
         success = True
 
         if self.update_backend:
-            self._emit(UpdateStarted(Component.BACKEND))
+            self._emit(UpdateStarted(Component.BACKEND, self.cli_backend))
 
             try:
                 self._update_backend()
-                self._emit(UpdateSucceeded(Component.BACKEND))
+                self._emit(UpdateSucceeded(Component.BACKEND, self.cli_backend))
             except errors as error:
                 success = False
-                self._emit(UpdateFailed(Component.BACKEND, get_message(error)))
+                self._emit(
+                    UpdateFailed(
+                        Component.BACKEND, get_message(error), self.cli_backend
+                    )
+                )
 
         # A working FFmpeg is replaced only if the user asks for it
         if success and (

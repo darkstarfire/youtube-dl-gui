@@ -693,3 +693,54 @@ msgstr "موافق"
 #: youtube_dl_gui/widgets.py:758
 msgid "Log Viewer"
 msgstr "عارض السجل"
+
+msgid "History"
+msgstr "السجل"
+
+msgid "License"
+msgstr "الترخيص"
+
+msgid "Maintainer"
+msgstr "المشرف"
+
+msgid "Project"
+msgstr "المشروع"
+
+msgid "Forked from"
+msgstr "متفرع من"
+
+msgid "Original project"
+msgstr "المشروع الأصلي"
+
+msgid "Last version"
+msgstr "آخر إصدار"
+
+msgid "Author"
+msgstr "المؤلف"
+
+msgid "This version continues the work of the original project and its developers."
+msgstr "يواصل هذا الإصدار عمل المشروع الأصلي ومطوريه."
+
+msgid "Updates"
+msgstr "التحديثات"
+
+msgid "Look for new versions of yt-dlg"
+msgstr "البحث عن إصدارات جديدة من yt-dlg"
+
+msgid "{0} is available"
+msgstr "{0} متوفر"
+
+msgid "{0} is available, use your package manager"
+msgstr "{0} متوفر، استخدم مدير الحزم"
+
+msgid "{0} will be installed when you close the window"
+msgstr "سيتم تثبيت {0} عند إغلاق النافذة"
+
+msgid "Update it with your package manager"
+msgstr "قم بتحديثه باستخدام مدير الحزم"
+
+msgid "A cross platform front-end GUI for yt-dlp, also compatible with youtube-dl, written in wxPython Phoenix"
+msgstr "واجهة رسومية متعددة المنصات لبرنامج yt-dlp، متوافقة أيضًا مع youtube-dl، مكتوبة باستخدام wxPython Phoenix"
+
+msgid "It may fail on some sites, yt-dlp is recommended"
+msgstr "قد يفشل في بعض المواقع؛ يُنصح باستخدام yt-dlp"
