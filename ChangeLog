@@ -19,6 +19,7 @@ The numbers at the right of the one that changes start again from 0. The tags of
 
 ### Fixed
 - The Linux executable of the releases was closed when the preferences were opened, in the systems with a newer version of the SVG library
+- Escape did not close the preferences after an update was started from them
 
 ## [2.0.0] - 2026-12-23
 First version of the fork.

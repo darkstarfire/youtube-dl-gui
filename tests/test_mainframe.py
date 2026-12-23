@@ -672,6 +672,19 @@ class TestPreferences(OptionsTestCase):
         dialog.on_backend_event(UpdateFinished())
         self.assertFalse(dialog.advanced_page.update_button.IsEnabled())
 
+    def test_focus_is_kept_during_an_update(self):
+        """Escape doesn't close the dialog if no control has the focus."""
+        dialog = self.create(update_backend=lambda name: True)
+        button = dialog.advanced_page.update_button
+
+        for has_focus in (True, False):
+            with self.subTest(has_focus=has_focus), mock.patch.object(
+                button, "HasFocus", return_value=has_focus
+            ), mock.patch.object(dialog.categories, "SetFocus") as set_focus:
+                dialog.start_update(YTDLP_BIN)
+                self.assertEqual(set_focus.called, has_focus)
+                dialog.on_backend_event(UpdateFinished())
+
     def test_failed_backend_update(self):
         dialog = self.create(update_backend=lambda name: True)
         dialog.start_update(YOUTUBEDL_BIN)

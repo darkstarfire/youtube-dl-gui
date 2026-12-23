@@ -771,12 +771,17 @@ class PreferencesDialog(wx.Dialog):
     def _set_updating(self, is_updating: bool) -> None:
         """Only one update at the same time is possible."""
         can_update = self.can_update and not is_updating
-        self.advanced_page.update_button.Enable(
+        update_button = self.advanced_page.update_button
+        install_button = self.formats_page.install_button
+
+        if is_updating and (update_button.HasFocus() or install_button.HasFocus()):
+            # A disabled button loses the focus, and then Escape doesn't work
+            self.categories.SetFocus()
+
+        update_button.Enable(
             can_update and not self.opt_manager.options["disable_update"]
         )
-        self.formats_page.install_button.Enable(
-            can_update and get_install_size() is not None
-        )
+        install_button.Enable(can_update and get_install_size() is not None)
 
     def _set_status(self, text: str) -> None:
         self.status.SetLabel(wx.Control.EscapeMnemonics(text))

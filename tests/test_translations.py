@@ -173,7 +173,14 @@ class TestLongTexts(OptionsTestCase):
                     child.GetSize().width < child.GetBestSize().width
                     or right > window.GetClientSize().width + 1
                 ):
-                    cut.append(child.GetLabel())
+                    cut.append(
+                        (
+                            type(child).__name__,
+                            child.GetLabel() or child.GetToolTipText(),
+                            tuple(child.GetSize()),
+                            tuple(child.GetBestSize()),
+                        )
+                    )
             cut.extend(self.get_cut_controls(child))
         return cut
 
