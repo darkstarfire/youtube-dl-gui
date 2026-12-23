@@ -211,6 +211,29 @@ def dark_mode(parent: wx.Window, dark: bool = False) -> None:
     parent.Refresh()
 
 
+def blend(first: wx.Colour, second: wx.Colour, ratio: float) -> wx.Colour:
+    """Return the first colour mixed with the given ratio of the second one."""
+    return wx.Colour(
+        *(round(a + (b - a) * ratio) for a, b in zip(first.Get()[:3], second.Get()[:3]))
+    )
+
+
+def get_list_colours(dark: bool) -> tuple[wx.Colour, wx.Colour, wx.Colour]:
+    """Return the background, the text and the selection colours of the lists."""
+    highlight = wx.SystemSettings.GetColour(wx.SYS_COLOUR_HIGHLIGHT)
+
+    if IS_WINDOWS and _is_system_dark() != dark:
+        if dark:
+            return DARK_BACKGROUND_COLOUR, DARK_FOREGROUND_COLOUR, highlight
+        return LIGHT_BACKGROUND_COLOUR, LIGHT_FOREGROUND_COLOUR, highlight
+
+    return (
+        wx.SystemSettings.GetColour(wx.SYS_COLOUR_LISTBOX),
+        wx.SystemSettings.GetColour(wx.SYS_COLOUR_LISTBOXTEXT),
+        highlight,
+    )
+
+
 def refresh_widgets(parent: wx.Window) -> None:
     """Calculate the sizes and draw everything again, the theme has changed."""
     for widget in get_widgets(parent):

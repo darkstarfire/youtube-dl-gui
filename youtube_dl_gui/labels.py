@@ -5,7 +5,7 @@ from typing import Callable
 
 import wx
 
-from .models import DownloadItem, DownloadResult, DownloadState, Preview
+from .models import DownloadItem, DownloadResult, DownloadState, Preview, PreviewState
 from .presets import ANDROID, CUSTOM, DESKTOP_1080P
 from .utils import THEME_DARK, THEME_LIGHT, THEME_SYSTEM, Message
 
@@ -24,6 +24,7 @@ def translate(message: str) -> str:
 def get_state_label(state: DownloadState) -> str:
     # The language can change so the text can't be a constant
     return {
+        DownloadState.READY: _("Ready"),
         DownloadState.QUEUED: _("Queued"),
         DownloadState.PREPARING: _("Preparing"),
         DownloadState.DOWNLOADING: _("Downloading"),
@@ -49,7 +50,45 @@ def get_status(item: DownloadItem) -> str:
     return result if result and item.state.is_finished else get_state_label(item.state)
 
 
+def get_progress(item: DownloadItem) -> str:
+    """Return the status with the values of the active downloads."""
+    parts = [get_status(item)]
+
+    if item.state is DownloadState.DOWNLOADING:
+        parts.append(f"{int(item.progress)}%")
+        parts.extend(filter(None, (get_speed(item), get_eta(item))))
+
+    return "  \u00b7  ".join(parts)
+
+
+def get_detail(item: DownloadItem) -> str:
+    """Return the text below the title."""
+    if item.playlist_index and item.preview is not None:
+        # The title is the one of the playlist
+        return get_file_title(item)
+
+    if item.preview is not None:
+        return get_preview_detail(item.preview) or item.url
+
+    if item.preview_state is PreviewState.LOADING:
+        return _("Loading preview...")
+
+    if item.files:
+        return item.url
+
+    # The title is the url
+    if item.preview_state is PreviewState.UNAVAILABLE:
+        return _("Preview not available")
+
+    return ""
+
+
 def get_title(item: DownloadItem) -> str:
+    """Return the title of the preview, it does not change with the download."""
+    return item.preview.title if item.preview is not None else get_file_title(item)
+
+
+def get_file_title(item: DownloadItem) -> str:
     if item.playlist_index:
         return f"({item.playlist_index}/{item.playlist_size}) {item.title}"
 

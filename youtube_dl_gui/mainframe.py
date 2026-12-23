@@ -6,7 +6,6 @@ from typing import Any, Callable
 
 import wx
 import wx.adv
-import wx.dataview
 
 # noinspection PyPep8Naming
 from pubsub import pub as Publisher
@@ -22,7 +21,6 @@ from .darktheme import (
 from .events import (
     Component,
     Event,
-    PreviewLoaded,
     QueueFinished,
     QueueStopping,
     RequirementsChecked,
@@ -40,21 +38,14 @@ from .info import (
     __maintainer__,
     __projecturl__,
 )
-from .labels import get_summary, translate
+from .labels import get_summary, get_title, translate
 from .logmanager import LogManager
-from .models import DownloadItem, DownloadState
+from .models import DownloadItem, DownloadState, PreviewState
 from .optionsframe import PreferencesDialog
 from .optionsmanager import OptionsManager
-from .panels import (
-    LARGE,
-    MEDIUM,
-    ActionBar,
-    AddPanel,
-    Footer,
-    QueuePanel,
-    show_menu_below,
-)
+from .panels import LARGE, MEDIUM, ActionBar, AddPanel, Footer, show_menu_below
 from .presets import needs_ffmpeg
+from .queuepanel import QueueCallbacks, QueuePanel
 from .utils import (
     IS_WINDOWS,
     THEME_DARK,
@@ -109,6 +100,8 @@ class MainFrame(wx.Frame):
         self._dark_mode: bool = is_dark(opt_manager.options["theme"])
         # Ask for the FFmpeg download only once in this session
         self._ffmpeg_asked = False
+        # Download of the link that the user is still writing
+        self._draft_id: int | None = None
         # Replaces the summary of the queue until the next change
         self._message = ""
         self._message_timer = wx.Timer(self)
@@ -122,10 +115,22 @@ class MainFrame(wx.Frame):
             self.SetIcon(self.app_icon)
 
         self._panel = wx.Panel(self)
-        self.add_panel = AddPanel(self._panel, self._load_preview, self._dark_mode)
+        self.add_panel = AddPanel(
+            self._panel, self._add_links, self._set_draft, self._dark_mode
+        )
         self.info_bar = wx.InfoBar(self._panel)
         self.queue_panel = QueuePanel(
-            self._panel, self.controller.downloads, self._dark_mode
+            self._panel,
+            self.controller.downloads,
+            self._dark_mode,
+            QueueCallbacks(
+                download=self._download_item,
+                remove=self._remove_item,
+                move=self.controller.move_before,
+                select=self._on_selection,
+                activate=self._open_file,
+                show_menu=self._show_item_menu,
+            ),
         )
         self.action_bar = ActionBar(self._panel, self._dark_mode)
         self.footer = Footer(self._panel, self._dark_mode)
@@ -135,6 +140,7 @@ class MainFrame(wx.Frame):
         self._bind_events()
         self.load_options()
         dark_mode(self._panel, self._dark_mode)
+        self.queue_panel.update_colours()
 
         # The translated texts can need more space
         min_size = self.FromDIP(wx.Size(*self.FRAMES_MIN_SIZE))
@@ -165,8 +171,7 @@ class MainFrame(wx.Frame):
         add, queue, actions = self.add_panel, self.queue_panel, self.action_bar
 
         for button, handler in (
-            (add.download_button, lambda: self._download()),
-            (add.download_menu_button, self._show_download_menu),
+            (add.download_button, self._download),
             (add.browse_button, self._choose_path),
             (add.open_button, self._open_path),
             (queue.retry_button, lambda: self._run_on_selection(self.controller.retry)),
@@ -180,7 +185,7 @@ class MainFrame(wx.Frame):
             (actions.open_file, self._open_file),
             (actions.clear, self.controller.remove_completed),
             (actions.more, lambda: self._show_item_menu(actions.more)),
-            (self.footer.run, self._toggle_queue),
+            (self.footer.stop, self._stop),
             (self.footer.theme, self._toggle_theme),
             (self.footer.settings, self._show_settings_menu),
         ):
@@ -189,16 +194,6 @@ class MainFrame(wx.Frame):
         add.preset.Bind(wx.EVT_CHOICE, self._on_preset)
         add.path.Bind(wx.EVT_COMBOBOX, self._on_path)
         self.info_bar.Bind(wx.EVT_BUTTON, self._on_notice_button)
-
-        dv = queue.view
-        dv.Bind(wx.dataview.EVT_DATAVIEW_SELECTION_CHANGED, self._on_selection)
-        dv.Bind(
-            wx.dataview.EVT_DATAVIEW_ITEM_ACTIVATED, lambda _event: self._open_file()
-        )
-        dv.Bind(
-            wx.dataview.EVT_DATAVIEW_ITEM_CONTEXT_MENU,
-            lambda _event: self._show_item_menu(),
-        )
 
         self.Bind(wx.EVT_CHAR_HOOK, self._on_key)
         self.Bind(wx.EVT_CLOSE, self._on_close)
@@ -247,6 +242,8 @@ class MainFrame(wx.Frame):
             dark_mode(window, self._dark_mode)
             refresh_widgets(window)
 
+        self.queue_panel.update_colours()
+
     def _on_system_colours(self, event: wx.SysColourChangedEvent) -> None:
         event.Skip()
         # The widgets have not changed yet
@@ -259,13 +256,49 @@ class MainFrame(wx.Frame):
 
     # Add panel
 
-    def _load_preview(self, url: str) -> bool:
-        """Load the preview of the url or cancel the current one if it's empty."""
-        if url:
-            return self.controller.request_preview(url)
+    def _add_links(self, urls: list[str]) -> None:
+        """Add the links to the list, without downloading them."""
+        if self._draft_id is not None:
+            item = self.controller.downloads.get_item(self._draft_id)
 
-        self.controller.cancel_preview()
-        return False
+            if item is not None and item.url in urls:
+                # It's already in the list
+                urls = [url for url in urls if url != item.url]
+                self._accept_draft()
+
+                if not urls:
+                    return
+
+        added = len(self.controller.add(urls))
+        self._update_actions()
+
+        if added < len(urls):
+            self._set_message(
+                _("Links that were already in the queue: {0}").format(len(urls) - added)
+            )
+
+    def _set_draft(self, url: str) -> None:
+        """Show the preview of the link that the user is writing.
+
+        The previous one is removed, unless the user has already used it.
+
+        """
+        object_id, self._draft_id = self._draft_id, None
+        item = self.controller.downloads.get_item(object_id) if object_id else None
+
+        if item is not None and item.state is DownloadState.READY:
+            self.controller.remove([item.object_id])
+
+        if url:
+            added = self.controller.add([url])
+            self._draft_id = added[0] if added else None
+
+        self._update_actions()
+
+    def _accept_draft(self) -> None:
+        """The link is a download like the rest of them."""
+        self._draft_id = None
+        self.add_panel.clear()
 
     def _on_preset(self, _event: wx.CommandEvent) -> None:
         self.opt_manager.options["preset"] = self.add_panel.get_preset()
@@ -301,39 +334,36 @@ class MainFrame(wx.Frame):
 
         return True
 
-    def _show_download_menu(self) -> None:
-        menu = wx.Menu()
-        self._append(menu, _("Only add to the queue"), lambda: self._download(False))
-        self._popup(menu, self.add_panel.download_menu_button)
-
-    def _download(self, start: bool = True) -> None:
-        """Add the links to the queue."""
-        if start and not self.controller.can_download:
+    def _download(self) -> None:
+        """Download all the videos that are waiting in the list."""
+        if not self.controller.can_download:
             return
 
-        urls = self.add_panel.get_urls()
+        has_text = self.add_panel.accept()
+        items = self.controller.downloads.get_items()
 
-        if not urls:
-            self._set_message(_("You need to provide at least one URL"))
+        if any(item.state is DownloadState.READY for item in items):
+            self._start(None)
+        elif not has_text:
+            self._set_message(_("There are no videos waiting in the list"))
             self.add_panel.urls.SetFocus()
-            return
 
-        if not self._create_save_path():
-            return
+    def _download_item(self, object_id: int) -> None:
+        """Download only this video."""
+        if object_id == self._draft_id:
+            self._accept_draft()
 
-        install_ffmpeg = start and self._confirm_ffmpeg()
-        added = self.controller.add(urls)
-        self.add_panel.urls.Clear()
+        self._start([object_id])
 
-        if start:
-            self.controller.start(install_ffmpeg)
+    def _start(self, object_ids: list[int] | None) -> None:
+        if self._create_save_path():
+            self._message = ""
+            self.controller.start(object_ids, self._confirm_ffmpeg())
+            self._update_actions()
 
+    def _stop(self) -> None:
+        self.controller.stop()
         self._update_actions()
-
-        if added < len(urls):
-            self._set_message(
-                _("Links that were already in the queue: {0}").format(len(urls) - added)
-            )
 
     def _confirm_ffmpeg(self) -> bool:
         """Ask the user, once, before downloading a missing FFmpeg."""
@@ -375,15 +405,6 @@ class MainFrame(wx.Frame):
             self.controller.resume if self._can_resume() else self.controller.pause
         )
 
-    def _toggle_queue(self) -> None:
-        if self.controller.is_running:
-            self.controller.stop()
-        else:
-            self._message = ""
-            self.controller.start(self._confirm_ffmpeg())
-
-        self._update_actions()
-
     def _can_resume(self) -> bool:
         return any(
             item.state is DownloadState.PAUSED
@@ -405,6 +426,23 @@ class MainFrame(wx.Frame):
         ):
             self.controller.remove(object_ids)
 
+    def _remove_item(self, object_id: int) -> None:
+        """Remove only this item, even if it's active."""
+        item = self.controller.downloads.get_item(object_id)
+
+        # It can be removed while the dialog is open
+        if item is not None and (
+            not self.opt_manager.options["confirm_deletion"]
+            or self._confirm(
+                _("Remove this video from the list?") + f"\n{get_title(item)}",
+                _("Remove"),
+            )
+        ):
+            if object_id == self._draft_id:
+                self._accept_draft()
+
+            self.controller.remove([object_id])
+
     def _open_file(self) -> None:
         for item in self.queue_panel.get_selection():
             if item.state is DownloadState.COMPLETED and item.files:
@@ -414,6 +452,9 @@ class MainFrame(wx.Frame):
                     )
 
     def _copy_command(self, item: DownloadItem) -> None:
+        if item.state is DownloadState.READY:
+            self.controller.update_options(item)
+
         self._copy(
             build_command(
                 item.options, item.url, self.opt_manager.options["cli_backend"]
@@ -449,8 +490,7 @@ class MainFrame(wx.Frame):
                 )
             )
 
-    def _on_selection(self, event: wx.Event) -> None:
-        event.Skip()
+    def _on_selection(self) -> None:
         self.queue_panel.update_detail()
         self._update_actions()
 
@@ -460,6 +500,13 @@ class MainFrame(wx.Frame):
         self._update_actions()
 
     def _on_queue_items(self, object_ids: set[int]) -> None:
+        if self._draft_id in object_ids:
+            item = self.controller.downloads.get_item(self._draft_id)
+
+            if item is None or item.preview_state is PreviewState.LOADED:
+                # The link is right, the user can write the next one
+                self._accept_draft()
+
         self.queue_panel.update(object_ids)
         self._update_actions()
 
@@ -467,7 +514,7 @@ class MainFrame(wx.Frame):
         """Enable only the actions that make sense now."""
         items = self.controller.downloads.get_items()
         states = [item.state for item in self.queue_panel.get_selection()]
-        waiting = (DownloadState.QUEUED, DownloadState.PAUSED)
+        waiting = (DownloadState.READY, DownloadState.QUEUED, DownloadState.PAUSED)
         actions = self.action_bar
 
         actions.set_can_resume(DownloadState.PAUSED in states)
@@ -480,15 +527,10 @@ class MainFrame(wx.Frame):
             any(item.state is DownloadState.COMPLETED for item in items)
         )
 
-        is_running = self.controller.is_running
         can_download = self.controller.can_download
         self.add_panel.download_button.Enable(can_download)
-        self.footer.set_running(is_running)
-        self.footer.run.Enable(
-            is_running
-            or can_download
-            and any(item.state is DownloadState.QUEUED for item in items)
-        )
+        self.queue_panel.set_can_download(can_download)
+        self.footer.stop.Enable(self.controller.is_running)
         self.footer.set_text(self._message or get_summary(items))
 
     def _set_message(self, message: str) -> None:
@@ -621,7 +663,6 @@ class MainFrame(wx.Frame):
 
     def _start_update(self, start: Callable[[], bool]) -> None:
         if start():
-            self.add_panel.on_update_started()
             self._dismiss_notice()
             self._update_actions()
         else:
@@ -642,20 +683,12 @@ class MainFrame(wx.Frame):
                 self.controller.check_requirements()
 
     def _on_backend_event(self, event: Event) -> None:
-        if isinstance(event, PreviewLoaded):
-            self.add_panel.show_preview(event.preview)
-            return
-
         if not isinstance(event, RequirementsChecked):
             # The next message is visible until something else happens
             self._message_timer.Stop()
 
         if isinstance(event, RequirementsChecked):
             self._show_requirements(event)
-
-            if event.has_backend:
-                # The link can be older than the CLI Backend
-                self.add_panel.schedule_preview()
         elif isinstance(event, QueueStopping):
             self._message = _("Stopping downloads")
         elif isinstance(event, QueueFinished):
@@ -881,15 +914,33 @@ class MainFrame(wx.Frame):
 
         wx.adv.AboutBox(info)
 
+    def _is_queue_focused(self) -> bool:
+        """Return True if the focus is in the list or in a button of its rows."""
+        window = self.FindFocus()
+
+        while window is not None and window is not self:
+            if window is self.queue_panel.view:
+                return True
+            window = window.GetParent()
+
+        return False
+
     def _on_key(self, event: wx.KeyEvent) -> None:
         # ControlDown() is the Command key on macOS
         key = event.GetKeyCode()
-        is_queue = self.queue_panel.view.HasFocus() or (
-            self.FindFocus() is not None
-            and self.FindFocus().GetParent() is self.queue_panel.view
-        )
+        queue = self.queue_panel
+        is_queue = self._is_queue_focused()
 
-        if event.ControlDown() and key in (wx.WXK_RETURN, wx.WXK_NUMPAD_ENTER):
+        if key == wx.WXK_ESCAPE and queue.is_dragging:
+            queue.cancel_drag()
+        elif is_queue and key in (wx.WXK_UP, wx.WXK_DOWN):
+            if event.AltDown():
+                self.controller.move(self._get_selected_ids(), key == wx.WXK_UP)
+            else:
+                queue.select_next(-1 if key == wx.WXK_UP else 1)
+        elif is_queue and event.ControlDown() and key == ord("A"):
+            queue.select_all()
+        elif event.ControlDown() and key in (wx.WXK_RETURN, wx.WXK_NUMPAD_ENTER):
             self._download()
         elif event.ControlDown() and key == ord(","):
             self.show_preferences()
@@ -929,6 +980,7 @@ class MainFrame(wx.Frame):
         """Stop the threads, save the options and close the window."""
         self._message_timer.Stop()
         self.add_panel.stop()
+        self.queue_panel.stop()
         self.controller.close()
 
         try:

@@ -20,7 +20,14 @@ from typing import IO, Callable
 
 from .adapters import BackendAdapter, get_adapter
 from .models import DownloadResult, DownloadState, DownloadUpdate
-from .utils import IS_WINDOWS, Message, _, get_encoding
+from .utils import (
+    IS_WINDOWS,
+    LOW_PRIORITY_FLAG,
+    Message,
+    _,
+    get_encoding,
+    lower_priority,
+)
 
 # Tags printed by the CLI Backends while they work on an already downloaded file.
 # youtube-dl uses the tool name, yt-dlp uses the name of the post processor.
@@ -462,7 +469,10 @@ class YoutubeDLDownloader:
 
         cmd_list.extend(self.adapter.get_options())
 
-        cmd_list.append(url)
+        # The url can be in the options, see preview.get_info_options()
+        if url:
+            cmd_list.append(url)
+
         return cmd_list
 
     def _create_process(self, cmd: list[str]) -> None:
@@ -493,7 +503,10 @@ class YoutubeDLDownloader:
             info.dwFlags |= subprocess.STARTF_USESHOWWINDOW  # type: ignore[attr-defined]
             info.wShowWindow = subprocess.SW_HIDE  # type: ignore[attr-defined]
 
-            kwargs["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP  # type: ignore[attr-defined]
+            kwargs["creationflags"] = (
+                subprocess.CREATE_NEW_PROCESS_GROUP  # type: ignore[attr-defined]
+                | LOW_PRIORITY_FLAG
+            )
         else:
             kwargs["start_new_session"] = True
 
@@ -504,6 +517,8 @@ class YoutubeDLDownloader:
             self._log(str(error))
             self._error_message = Message(_("Failed to start CLI Backend: {0}"), error)
             self._set_returncode(self.ERROR)
+        else:
+            lower_priority(self._proc.pid)
 
 
 def extract_filename(input_data: str) -> tuple[str, str, str]:

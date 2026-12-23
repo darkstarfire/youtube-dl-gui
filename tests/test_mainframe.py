@@ -31,7 +31,6 @@ from youtube_dl_gui.models import (
 )
 from youtube_dl_gui.optionsframe import PreferencesDialog
 from youtube_dl_gui.optionsmanager import OptionsManager
-from youtube_dl_gui.panels import QueueModel
 from youtube_dl_gui.utils import Message
 
 FFMPEG = FFmpegLocation(Path("ffmpeg"), FFmpegLocation.SYSTEM)
@@ -106,7 +105,7 @@ class TestMainFrame(OptionsTestCase):
         self.controller.flush()
 
     def add(self, *urls):
-        self.window.add_panel.add_text("\n".join(urls))
+        self.controller.add(urls)
         self.window._download()
         return self.controller.downloads.get_items()
 
@@ -125,27 +124,21 @@ class TestMainFrame(OptionsTestCase):
         self.assertFalse(panel.view.IsShown())
         self.assertTrue(panel.empty_text.IsShown())
 
-        self.add("a", "", " b ", "a")
-        self.mock_start.assert_called_once_with(False)
-        self.assertEqual([item.url for item in panel.model.items], ["a", "b"])
-        self.assertEqual(self.window.add_panel.urls.GetValue(), "")
+        self.add("a", "b", "a")
+        self.mock_start.assert_called_once_with(None, False)
+        self.assertEqual([item.url for item in panel.items], ["a", "b"])
         self.assertTrue(panel.view.IsShown())
         self.assertFalse(panel.empty_text.IsShown())
 
-    def test_download_buttons_size(self):
-        """Half of the height of the links and centered with them."""
+    def test_download_button_position(self):
+        """Below the line of the links."""
         panel = self.window.add_panel
         self.window.Layout()
         panel.Layout()
-        urls = panel.urls.GetRect()
-
-        for button in (panel.download_button, panel.download_menu_button):
-            rect = button.GetRect()
-            height = max(urls.height // 2, panel.download_button.GetBestSize().height)
-            self.assertAlmostEqual(rect.height, height, delta=1)
-            self.assertAlmostEqual(
-                rect.y + rect.height / 2, urls.y + urls.height / 2, delta=1
-            )
+        self.assertFalse(panel.urls.IsMultiLine())
+        self.assertGreaterEqual(
+            panel.download_button.GetPosition().y, panel.urls.GetRect().GetBottom()
+        )
 
     def test_buttons_without_text(self):
         """Only an icon, and a translated tooltip."""
@@ -153,7 +146,7 @@ class TestMainFrame(OptionsTestCase):
             window = mainframe.MainFrame(self.opt_manager)
         add, footer = window.add_panel, window.footer
         buttons = {
-            add.download_button: "<Download>",
+            add.download_button: "<Download all>",
             add.open_button: "<Open destination>",
             footer.settings: "<Settings>",
         }
@@ -169,26 +162,30 @@ class TestMainFrame(OptionsTestCase):
                 self.assertIn(tooltip, button.GetToolTipText())
                 self.assertGreaterEqual(button.GetSize().width, button.FromDIP(36))
             self.assertEqual(sizes, [button.GetSize() for button in buttons])
-        self.assertEqual(footer.settings.GetSize().height, footer.run.GetSize().height)
+        self.assertEqual(footer.settings.GetSize().height, footer.stop.GetSize().height)
 
-    def test_only_add(self):
-        self.window.add_panel.add_text("a")
-        self.window._download(start=False)
-        self.mock_start.assert_not_called()
-        self.assertEqual(len(self.controller.downloads), 1)
+    def test_written_text(self):
+        """The button also uses the text that is not in the list yet."""
+        self.window.add_panel.urls.SetValue("ytsearch:two words")
+        self.window._download()
+        self.mock_start.assert_called_once_with(None, False)
+        self.assertEqual(self.window.add_panel.urls.GetValue(), "")
+        (item,) = self.controller.downloads.get_items()
+        self.assertEqual(item.url, "ytsearch:two words")
 
-    def test_no_urls(self):
+    def test_nothing_to_download(self):
         self.window._download()
         self.mock_start.assert_not_called()
-        self.assertIn("URL", self.window.footer.text.GetLabel())
+        self.assertIn("no videos", self.window.footer.text.GetLabel())
 
     def test_actions_depend_on_the_selection(self):
         items = self.add("a", "b", "c")
-        self.window.queue_panel.view.UnselectAll()
+        self.window.queue_panel.select([])
         self.window._update_actions()
         self.assertEqual(self.get_enabled(), [])
 
         for state, enabled in (
+            (DownloadState.READY, ["pause", "cancel", "remove", "more"]),
             (DownloadState.QUEUED, ["pause", "cancel", "remove", "more"]),
             (DownloadState.PAUSED, ["pause", "cancel", "remove", "more"]),
             (DownloadState.DOWNLOADING, ["cancel", "more"]),
@@ -212,8 +209,7 @@ class TestMainFrame(OptionsTestCase):
         self.assertEqual(panel.detail_text.GetValue(), "Private")
 
         self.window._run_on_selection(self.controller.retry)
-        self.assertFalse(panel.detail.IsShown())
-        self.assertIs(items[0].state, DownloadState.QUEUED)
+        self.mock_start.assert_called_with([items[0].object_id])
 
     def test_selection_survives_changes_in_the_list(self):
         items = self.add("a", "b", "c")
@@ -222,24 +218,17 @@ class TestMainFrame(OptionsTestCase):
         self.assertEqual(self.window.queue_panel.get_selection(), [items[1]])
         self.controller.remove([items[2].object_id])
         self.assertEqual(self.window.queue_panel.get_selection(), [items[1]])
-        self.assertEqual(self.window.queue_panel.model.GetCount(), 2)
-
-    def test_model(self):
-        item = self.add("a")[0]
-        item.apply(DownloadUpdate(DownloadState.DOWNLOADING, progress=42.9))
-        model = self.window.queue_panel.model
-        self.assertEqual(model.GetValueByRow(0, QueueModel.PROGRESS), 42)
-        status = model.GetValueByRow(0, QueueModel.STATUS)
-        self.assertEqual(status.GetText(), "Downloading")
-        self.assertTrue(status.GetBitmapBundle().IsOk())
+        self.assertEqual(len(self.window.queue_panel.rows), 2)
 
     def test_missing_backend(self):
         self.set_requirements(False, None)
         self.assertTrue(self.window.info_bar.IsShown())
         self.assertFalse(self.window.add_panel.download_button.IsEnabled())
-        self.window.add_panel.add_text("a")
+        # It's possible to prepare the list
+        self.window.add_panel.add_text("https://site/a")
         self.window._download()
-        self.assertEqual(len(self.controller.downloads), 0)
+        self.assertEqual(len(self.controller.downloads), 1)
+        self.mock_start.assert_not_called()
 
         self.set_requirements(True, FFMPEG)
         self.assertEqual(self.window._notice, "")
@@ -260,9 +249,9 @@ class TestMainFrame(OptionsTestCase):
             confirm.assert_not_called()  # The best quality works without it
             self.options["preset"] = "mp3"
             self.add("b")
-            self.mock_start.assert_called_with(True)
+            self.mock_start.assert_called_with(None, True)
             self.add("c")
-            self.mock_start.assert_called_with(False)
+            self.mock_start.assert_called_with(None, False)
             confirm.assert_called_once()
 
     def test_failed_update(self):
@@ -291,8 +280,8 @@ class TestMainFrame(OptionsTestCase):
         self.options["save_path"] = str(Path(__file__) / "folder")
         self.add("a")
         self.assertEqual(self.window._notice, "error")
-        self.assertEqual(len(self.controller.downloads), 0)
-        self.assertEqual(self.window.add_panel.get_urls(), ["a"])
+        self.mock_start.assert_not_called()
+        self.assertEqual(len(self.controller.downloads), 1)
 
     def test_shortcuts(self):
         def press(key, control=False):
@@ -316,7 +305,7 @@ class TestMainFrame(OptionsTestCase):
         self.assertTrue(press(wx.WXK_DELETE))
         self._remove.assert_not_called()
         with mock.patch.object(
-            self.window.queue_panel.view, "HasFocus", return_value=True
+            self.window, "FindFocus", return_value=self.window.queue_panel.view
         ):
             self.assertFalse(press(wx.WXK_DELETE))
         self._remove.assert_called_once()

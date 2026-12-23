@@ -17,9 +17,15 @@ PATH = Path(__file__).parent
 sys.path.insert(0, str(PATH.parent))
 
 from tests.test_mainframe import OptionsTestCase
-from youtube_dl_gui import labels, mainframe, optionsframe, panels, widgets
+from youtube_dl_gui import (
+    labels,
+    mainframe,
+    optionsframe,
+    panels,
+    queuepanel,
+    widgets,
+)
 from youtube_dl_gui.events import RequirementsChecked
-from youtube_dl_gui.panels import QueueModel
 
 PACKAGE = PATH.parent / "youtube_dl_gui"
 CATALOGS = {path.parts[-3]: path for path in PACKAGE.glob("locale/*/LC_MESSAGES/*.po")}
@@ -135,7 +141,7 @@ class TestLongTexts(OptionsTestCase):
 
     def setUp(self):
         super().setUp()
-        for module in (labels, mainframe, optionsframe, panels, widgets):
+        for module in (labels, mainframe, optionsframe, panels, queuepanel, widgets):
             patcher = mock.patch.object(
                 module, "_", lambda text: text + "\u0436" * (len(text) * 2 // 5 + 1)
             )
@@ -161,20 +167,24 @@ class TestLongTexts(OptionsTestCase):
     def test_main_window(self):
         window = mainframe.MainFrame(self.opt_manager)
         window._show_requirements(RequirementsChecked(True, None))
+        window.controller.add(["https://site/" + "a" * 300])
         window.SetSize(window.GetMinSize())
         window.Layout()
         self.assertEqual(self.get_cut_controls(window), [])
 
-    def test_columns(self):
-        panel = panels.QueuePanel(self.frame, mock.Mock(get_items=lambda: []))
+    def test_status(self):
+        """The status of a row is not cut in the smallest window."""
+        window = mainframe.MainFrame(self.opt_manager)
+        window.controller.add(["a"])
+        window.SetSize(window.GetMinSize())
+        window.Layout()
+        (row,) = window.queue_panel.rows.values()
         texts = [*map(labels.get_state_label, labels.DownloadState)]
         texts.extend(labels.get_result_labels().values())
         for text in texts:
             self.assertGreater(
-                panel._widths[QueueModel.STATUS], panel.GetTextExtent(text).width
+                row.status.GetSize().width, row.status.GetTextExtent(text).width
             )
-        for column, width in panel.WIDTHS.items():
-            self.assertGreaterEqual(panel._widths[column], panel.FromDIP(width))
 
     def test_preferences(self):
         dialog = optionsframe.PreferencesDialog(self.frame, self.opt_manager)

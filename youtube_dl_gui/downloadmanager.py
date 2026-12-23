@@ -18,7 +18,14 @@ from .downloaders import YoutubeDLDownloader
 from .events import EventSink, ItemChanged, QueueFinished, QueueStopping, ignore_event
 from .ffmpegmanager import find_ffmpeg
 from .jsruntime import add_js_runtime, get_js_runtime_options
-from .models import DownloadItem, DownloadList, DownloadState, DownloadUpdate
+from .models import (
+    DownloadItem,
+    DownloadList,
+    DownloadResult,
+    DownloadState,
+    DownloadUpdate,
+)
+from .preview import get_info_options, is_worth_waiting
 from .updatemanager import UpdateThread
 from .utils import get_backend_path
 
@@ -32,6 +39,9 @@ class DownloadManager(Thread):
 
     Attributes:
         WAIT_TIME (float): Time in seconds to sleep.
+
+        PREVIEW_TIMEOUT (float): Seconds that an item waits for its preview
+            before looking for the video again.
 
     Args:
         download_list (DownloadList): List that contains items to download.
@@ -52,6 +62,7 @@ class DownloadManager(Thread):
     """
 
     WAIT_TIME = 0.1
+    PREVIEW_TIMEOUT = 30.0
 
     def __init__(
         self,
@@ -70,6 +81,9 @@ class DownloadManager(Thread):
         self._running = True
         self._update_thread: UpdateThread | None = None
         self._install_ffmpeg: bool = install_ffmpeg
+        # Item that waits for its preview
+        self._waiting_id: int | None = None
+        self._waiting_since = 0.0
         # Don't cancel an item while it's being assigned to a worker
         self._assign_lock = Lock()
 
@@ -123,6 +137,9 @@ class DownloadManager(Thread):
             if item is None:
                 return False
 
+            if self._must_wait(item):
+                return True
+
             worker = next(
                 (worker for worker in self._workers if worker.available()), None
             )
@@ -137,9 +154,23 @@ class DownloadManager(Thread):
                 if ffmpeg is not None:
                     options = ffmpeg.add_to_options(options)
 
-                worker.download(item, options)
+                worker.download(item, options, get_info_options(item))
 
         return True
+
+    def _must_wait(self, item: DownloadItem) -> bool:
+        """Return True if the next item must wait for its preview.
+
+        The rest of the items also wait, in order to respect the sequence.
+        """
+        if not is_worth_waiting(item):
+            return False
+
+        if self._waiting_id != item.object_id:
+            self._waiting_id = item.object_id
+            self._waiting_since = time.monotonic()
+
+        return time.monotonic() - self._waiting_since < self.PREVIEW_TIMEOUT
 
     def cancel(self, object_id: int) -> None:
         """Stop the download of an active item."""
@@ -230,7 +261,11 @@ class Worker(Thread):
 
         # Protects the job, in order to never stop the next one
         self._lock = Lock()
-        self._job: tuple[DownloadItem, list[str]] | None = None
+        self._job: tuple[DownloadItem, list[str], list[str]] | None = None
+        # The user has cancelled the current job
+        self._cancelled = False
+        # There is other way to download the item if this one fails
+        self._has_fallback = False
 
         self.start()
 
@@ -241,10 +276,8 @@ class Worker(Thread):
                 time.sleep(self.WAIT_TIME)
                 continue
 
-            item, options = self._job
-
             try:
-                ret_code = self._downloader.download(item.url, options)
+                ret_code = self._run_job(*self._job)
             except Exception as error:  # The item must not be active forever
                 self._log_data(repr(error))
                 self._data_hook(
@@ -262,19 +295,56 @@ class Worker(Thread):
 
             with self._lock:
                 self._job = None
+                self._cancelled = False
                 self._downloader.reset_stop()
 
         self._downloader.close()
 
-    def download(self, item: DownloadItem, options: list[str]) -> None:
-        """Download the item. The worker must be available."""
+    def _run_job(
+        self, item: DownloadItem, options: list[str], info_options: list[str]
+    ) -> int:
+        """Download the item, first with the information of the preview."""
+        if info_options:
+            self._has_fallback = True
+
+            try:
+                ret_code = self._downloader.download("", [*options, *info_options])
+            finally:
+                self._has_fallback = False
+
+            if ret_code != YoutubeDLDownloader.ERROR:
+                return ret_code
+
+            with self._lock:
+                if self._cancelled:
+                    # The process failed before the user could stop it
+                    self._downloader.stop()
+
+            self._log_data(f"The preview is not valid any more, loading {item.url}")
+
+        return self._downloader.download(item.url, options)
+
+    def download(
+        self,
+        item: DownloadItem,
+        options: list[str],
+        info_options: list[str] | None = None,
+    ) -> None:
+        """Download the item. The worker must be available.
+
+        Args:
+            info_options: Options that replace the url. If the download
+                fails it starts again with the url.
+
+        """
         with self._lock:
-            self._job = (item, options)
+            self._job = (item, options, info_options or [])
 
     def cancel(self, object_id: int) -> None:
         """Stop the download if the worker is working on the given item."""
         with self._lock:
             if self._job is not None and self._job[0].object_id == object_id:
+                self._cancelled = True
                 self._downloader.stop()
 
     def close(self) -> None:
@@ -283,6 +353,7 @@ class Worker(Thread):
 
         with self._lock:
             if self._job is not None:
+                self._cancelled = True
                 self._downloader.stop()
 
     def available(self) -> bool:
@@ -301,6 +372,10 @@ class Worker(Thread):
 
     def _data_hook(self, update: DownloadUpdate) -> None:
         """Update the current item with the data of the downloader."""
+        if self._has_fallback and update.state is DownloadState.FAILED:
+            if update.result is DownloadResult.NONE:
+                return
+
         if self._job is not None and update != DownloadUpdate():
             object_id = self._job[0].object_id
 

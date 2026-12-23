@@ -14,6 +14,7 @@ import subprocess
 import sys
 from functools import lru_cache
 from pathlib import Path
+from threading import Lock
 from typing import Any
 
 from .ffmpegmanager import MACOS_EXTRA_PATHS
@@ -27,6 +28,7 @@ RUNTIMES = (("deno", "deno"), ("node", "node"), ("quickjs", "qjs"), ("bun", "bun
 
 # The first run can be slow, e.g. an antivirus that scans the binary
 HELP_TIMEOUT = 30
+_HELP_LOCK = Lock()
 
 
 def find_js_runtime() -> str:
@@ -82,7 +84,9 @@ def supports_js_runtimes(backend: Path) -> bool:
     result is remembered until the CLI Backend is updated.
     """
     try:
-        return _has_option(str(backend), backend.stat().st_mtime_ns)
+        # Several previews can start at the same time, only one runs the process
+        with _HELP_LOCK:
+            return _has_option(str(backend), backend.stat().st_mtime_ns)
     except OSError:
         return False
 

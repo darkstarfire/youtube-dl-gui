@@ -104,12 +104,14 @@ class PreviewLoaded(Event):
     Attributes:
         request_id: Used to ignore the obsolete events.
 
+        object_id: Download that owns the preview.
+
         preview: None if the link has no preview.
 
     """
 
     request_id: int
-    url: str
+    object_id: int
     preview: Preview | None
 
 

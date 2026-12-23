@@ -45,7 +45,6 @@ LINE_ICONS = {
     "cancel": '<path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/>',
     "clear": '<path d="M4 7h9M4 12h7M4 17h5M12.5 15.5l3 3 5-6.5"/>',
     "download": '<path d="M12 4v10M7.5 10l4.5 4.5L16.5 10M5 19.5h14"/>',
-    "dropdown": '<path d="M7 10l5 5 5-5"/>',
     "folder": '<path d="M3.5 18.5v-12h6l2 2.5h9v9.5z"/>',
     "log": '<path d="M6 4h12v16H6zM9 8.5h6M9 12h6M9 15.5h4"/>',
     "more": (
@@ -75,6 +74,7 @@ LINE_ICONS = {
 
 # Colours of the circle and symbol
 CIRCLE_ICONS = {
+    DownloadState.READY.name: (GREY, '<path d="M10 8l6 4-6 4z" fill="{line}"/>'),
     DownloadState.QUEUED.name: (GREY, '<path d="M12 7v5.5l3.5 2"/>'),
     DownloadState.PREPARING.name: (
         BLUE,
@@ -127,6 +127,20 @@ def get_icon(
         line=line, width=width, shapes=shapes.replace("{line}", line)
     )
     return wx.BitmapBundle.FromSVG(svg.encode(), wx.Size(size, size))
+
+
+def get_placeholder(size: tuple[int, int], dark: bool = False) -> wx.BitmapBundle:
+    """Return the image for the videos without thumbnail, the size is in DIP."""
+    colours = ("#dadce0", "#5f6368") if not dark else ("#4a4d51", "#bdc1c6")
+    width, height = size
+    x, y = width / 2, height / 2
+    svg = (
+        f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" '
+        f'viewBox="0 0 {width} {height}">'
+        f'<rect width="{width}" height="{height}" rx="4" fill="{colours[0]}"/>'
+        f'<path d="M{x - 6} {y - 9}l15 9-15 9z" fill="{colours[1]}"/></svg>'
+    )
+    return wx.BitmapBundle.FromSVG(svg.encode(), wx.Size(width, height))
 
 
 def get_spacer(width: int, height: int) -> wx.BitmapBundle:

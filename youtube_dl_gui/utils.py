@@ -7,17 +7,23 @@ Attributes:
 """
 from __future__ import annotations
 
+import contextlib
 import locale
 import math
 import os
 import subprocess
 import sys
+import time
 from pathlib import Path
 from typing import Any
 
 from .info import __appname__
 
 IS_WINDOWS = os.name == "nt"
+
+# Priority of the CLI Backends
+LOW_PRIORITY = 10
+LOW_PRIORITY_FLAG: int = getattr(subprocess, "BELOW_NORMAL_PRIORITY_CLASS", 0)
 
 YOUTUBEDL_BIN: str = "youtube-dl"
 if IS_WINDOWS:
@@ -375,6 +381,33 @@ def build_command(
     url = f'"{url}"'
 
     return " ".join([cli_backend] + options + [url])
+
+
+def lower_priority(pid: int) -> None:
+    """Give preference to the user interface over the process and its children.
+
+    Several CLI Backends starting at the same time use all the CPU. On Windows
+    use LOW_PRIORITY_FLAG to create the process. Don't call it from the GUI thread.
+    """
+    if IS_WINDOWS:
+        return
+
+    with contextlib.suppress(OSError):
+        os.setpriority(os.PRIO_PROCESS, pid, LOW_PRIORITY)
+
+    # Linux shares the CPU between sessions, the previous value is only useful
+    # inside of the session of the process
+    for _attempt in range(20):
+        try:
+            with open(f"/proc/{pid}/autogroup", "w", encoding="ascii") as autogroup:
+                autogroup.write(str(LOW_PRIORITY))
+        except BlockingIOError:
+            # Only one change every 100 ms is allowed in the whole system
+            time.sleep(0.05)
+        except OSError:
+            break
+        else:
+            break
 
 
 def get_backend_path(options: dict[str, Any]) -> Path:

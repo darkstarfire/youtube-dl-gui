@@ -1,4 +1,4 @@
-"""Contains test cases for the preview.py module and its card."""
+"""Contains test cases for the preview.py module."""
 
 import json
 import struct
@@ -15,11 +15,9 @@ PATH = Path(__file__).parent
 sys.path.insert(0, str(PATH.parent))
 
 from tests.test_binaries import TempDirTestCase
-from tests.test_mainframe import FFMPEG, OptionsTestCase
-from youtube_dl_gui import mainframe, preview
-from youtube_dl_gui.events import PreviewLoaded, RequirementsChecked
+from youtube_dl_gui import preview
+from youtube_dl_gui.events import PreviewLoaded
 from youtube_dl_gui.models import Preview
-from youtube_dl_gui.panels import AddPanel, load_thumbnail
 from youtube_dl_gui.preview import PreviewLoader
 
 URL = "https://site/video"
@@ -29,6 +27,14 @@ INFO = {
     "duration": 65.4,
     "thumbnails": [{"url": "https://site/a.jpg", "width": 480}],
 }
+VIDEO = {
+    **INFO,
+    "id": "1",
+    "extractor_key": "Site",
+    "webpage_url": URL,
+    "formats": [{"url": "https://site/a.mp4"}],
+}
+OPTIONS = {"youtubedl_path": "dir", "cli_backend": "yt-dlp", "ignore_config": True}
 
 
 def create_png(width: int = 32, height: int = 18) -> bytes:
@@ -123,6 +129,37 @@ class TestHelpers(unittest.TestCase):
         )
         self.assertIsNone(preview.parse_info(URL, {"title": None}))
 
+    def test_reusable_information(self):
+        self.assertTrue(preview.is_reusable(VIDEO))
+        self.assertTrue(preview.is_reusable({**VIDEO, "live_status": "was_live"}))
+        for changes in (
+            {"_type": "playlist"},
+            {"formats": []},
+            {"id": None},
+            {"extractor_key": None},
+            {"webpage_url": None},
+            {"is_live": True},
+            {"live_status": "is_upcoming"},
+        ):
+            with self.subTest(changes=changes):
+                self.assertFalse(preview.is_reusable({**VIDEO, **changes}))
+
+    def test_reuse_key(self):
+        """It depends on the options that change the information."""
+        key = preview.get_reuse_key(OPTIONS)
+        self.assertIsNotNone(key)
+        for changes in ({"video_format": "22"}, {"to_audio": True}, {"retries": 2}):
+            self.assertEqual(preview.get_reuse_key({**OPTIONS, **changes}), key)
+        for changes in ({"proxy": "http://a"}, {"cmd_args": "--cookies a.txt"}):
+            self.assertNotIn(preview.get_reuse_key({**OPTIONS, **changes}), (key, None))
+        for changes in (
+            {"cli_backend": "youtube-dl"},
+            {"ignore_config": False},
+            {"write_subs": True},
+            {"cmd_args": "--live-from-start"},
+        ):
+            self.assertIsNone(preview.get_reuse_key({**OPTIONS, **changes}), changes)
+
 
 class TestPreviewLoader(TempDirTestCase):
     """Run real processes using the Python interpreter as the CLI Backend."""
@@ -147,9 +184,9 @@ class TestPreviewLoader(TempDirTestCase):
         script = self.scripts.get(url, f"print({self.output!r})")
         return [sys.executable, "-c", script]
 
-    def load(self, url: str = URL, **options) -> PreviewLoaded:
+    def load(self, url: str = URL, object_id: int = 1, **options) -> PreviewLoaded:
         count = len(self.events)
-        self.loader.request(url, options)
+        self.loader.request(object_id, url, options)
         self.wait(lambda: len(self.events) > count)
         return self.events[-1]
 
@@ -162,16 +199,37 @@ class TestPreviewLoader(TempDirTestCase):
     def test_load(self):
         event = self.load()
         self.assertTrue(self.loader.accept(event))
-        self.assertEqual((event.url, event.preview.title), (URL, "My video"))
+        self.assertEqual((event.object_id, event.preview.title), (1, "My video"))
         self.assertEqual(event.preview.thumbnail.read_bytes(), create_png())
-
-        # It's remembered
-        event = self.load()
-        self.assertTrue(self.loader.accept(event))
-        self.mock_download.assert_called_once()
+        self.assertIsNone(event.preview.info)
 
         self.loader.close()
         self.assertFalse(event.preview.thumbnail.parent.exists())
+
+    def test_information_for_the_download(self):
+        self.output = json.dumps(VIDEO)
+        event = self.load(**OPTIONS)
+        info = event.preview.info
+        self.assertEqual(json.loads(info.path.read_text(encoding="utf-8")), VIDEO)
+        self.assertEqual(info.key, preview.get_reuse_key(OPTIONS))
+        self.assertIsNone(self.load(object_id=2, cli_backend="other").preview.info)
+
+    def test_files_exist_until_the_item_is_removed(self):
+        self.output = json.dumps(VIDEO)
+        previews = []
+        for object_id in range(1, 4):
+            event = self.load(object_id=object_id, **OPTIONS)
+            self.assertTrue(self.loader.accept(event))
+            previews.append(event.preview)
+        files = [path for loaded in previews for path in loaded.files]
+        self.assertEqual(len(set(files)), 6)
+        self.assertTrue(all(path.is_file() for path in files))
+
+        self.loader.delete_files(previews[0])
+        self.loader.delete_files(previews[0])  # It does not matter
+        self.assertEqual([path.is_file() for path in files], [False] * 2 + [True] * 4)
+        self.loader.close()
+        self.assertFalse(any(path.exists() for path in files))
 
     def test_problems_with_the_thumbnail(self):
         """The rest of the information is still useful."""
@@ -179,9 +237,9 @@ class TestPreviewLoader(TempDirTestCase):
         for effect in (OSError("offline"), [b"<html>"], [big]):
             with self.subTest(effect=effect):
                 self.mock_download.side_effect = effect
-                self.assertEqual(
-                    self.load().preview, Preview(URL, "My video", "Channel", 65)
-                )
+                event = self.load()
+                self.loader.accept(event)
+                self.assertEqual(event.preview, Preview(URL, "My video", "Channel", 65))
 
     def test_problems_with_the_backend(self):
         for script in (
@@ -198,25 +256,58 @@ class TestPreviewLoader(TempDirTestCase):
         with mock.patch.object(preview, "get_command", return_value=["/missing"]):
             self.assertIsNone(self.load().preview)
 
-    def test_new_url_cancels_the_previous_one(self):
+    def start_slow(self, count: int = 1) -> list:
         self.scripts["slow"] = "import time; time.sleep(30)"
-        self.loader.request("slow", {})
-        thread = self.loader._thread
-        self.wait(lambda: thread._proc is not None)
+        for object_id in range(count):
+            self.loader.request(object_id, "slow", {})
+        threads = list(self.loader._threads.values())
+        self.wait(lambda: all(thread._proc is not None for thread in threads))
+        return threads
+
+    def test_limit_of_threads(self):
+        """A big batch does not start a lot of processes."""
+        self.assertEqual(len(self.start_slow(5)), PreviewLoader.MAX_THREADS)
+        self.assertEqual(len(self.loader._pending), 5 - PreviewLoader.MAX_THREADS)
+
+    def test_prioritize(self):
+        self.start_slow(PreviewLoader.MAX_THREADS)
+        for object_id in (5, 6, 7, 8):
+            self.loader.request(object_id, URL, {})
+        self.loader.prioritize([8, 1, 6])
+        self.assertEqual([item[0] for item in self.loader._pending], [8, 6, 5, 7])
+
+    def test_requests_are_independent(self):
+        slow = self.start_slow()[0]
+        for object_id in (1, 2):
+            event = self.load(object_id=object_id)
+            self.assertEqual(event.object_id, object_id)
+            self.assertTrue(self.loader.accept(event))
+        self.assertTrue(slow.is_alive())
 
         with mock.patch.object(preview, "IS_WINDOWS", False):
-            event = self.load()
-        thread.join(15)
+            self.loader.cancel(0)
+        slow.join(15)
+        self.assertFalse(slow.is_alive())
+        self.assertEqual(len(self.events), 2)
 
-        self.assertFalse(thread.is_alive())
-        self.assertEqual([event.url for event in self.events], [URL])
-        self.assertTrue(self.loader.accept(event))
+    def test_cancel_starts_the_next_one(self):
+        self.start_slow(PreviewLoader.MAX_THREADS)
+        self.loader.request(8, URL, {})
+        self.loader.request(9, URL, {})
+        self.loader.cancel(8)  # It was waiting
+        self.loader.cancel(0)
+        self.wait(lambda: self.events)
+        self.assertEqual(self.events[0].object_id, 9)
+
+    def test_cancel_all(self):
+        threads = self.start_slow(5)
+        self.loader.cancel_all()
+        self.assertFalse(any(thread.is_alive() for thread in threads))
+        self.assertEqual((self.loader._pending, self.loader._threads), ([], {}))
+        self.assertEqual(self.events, [])
 
     def test_windows_only_kills_the_process_if_needed(self):
-        self.scripts["slow"] = "import time; time.sleep(30)"
-        self.loader.request("slow", {})
-        thread = self.loader._thread
-        self.wait(lambda: thread._proc is not None)
+        (thread,) = self.start_slow()
 
         with mock.patch.object(preview, "IS_WINDOWS", True), mock.patch.object(
             preview, "kill_process"
@@ -231,10 +322,11 @@ class TestPreviewLoader(TempDirTestCase):
         self.assertEqual(self.events, [])
 
     def test_obsolete_event(self):
-        """The event was already emitted when the user changed the link."""
+        """The event was already emitted when the user removed the link."""
         event = self.load()
-        self.loader.cancel()
+        self.loader.cancel(1)
         self.assertFalse(self.loader.accept(event))
+        self.assertFalse(event.preview.thumbnail.exists())
 
     def test_socks_proxy_is_not_bypassed(self):
         thread = preview.PreviewThread.__new__(preview.PreviewThread)
@@ -247,168 +339,6 @@ class TestPreviewLoader(TempDirTestCase):
 
 
 DOWNLOAD = preview.PreviewThread._download
-
-
-class TestCard(OptionsTestCase):
-    def setUp(self):
-        super().setUp()
-        patcher = mock.patch("youtube_dl_gui.controller.PreviewLoader")
-        self.loader = patcher.start().return_value
-        self.addCleanup(patcher.stop)
-        # The time is simulated
-        patcher = mock.patch.object(wx.Timer, "StartOnce")
-        self.mock_timer = patcher.start()
-        self.addCleanup(patcher.stop)
-
-        self.window = mainframe.MainFrame(self.opt_manager)
-        self.panel = self.window.add_panel
-        self.controller = self.window.controller
-        self.emit(RequirementsChecked(True, FFMPEG))
-        self.mock_timer.reset_mock()
-
-    def emit(self, event):
-        self.controller.emit(event)
-        self.controller.flush()
-
-    def write(self, text: str):
-        self.panel.urls.ChangeValue(text)
-        self.panel._on_urls(mock.Mock())
-
-    def fire(self):
-        self.panel._on_preview_timer(mock.Mock())
-
-    def get_urls(self) -> list:
-        return [call[0][0] for call in self.loader.request.call_args_list]
-
-    def is_shown(self) -> bool:
-        return self.panel.preview.IsShown()
-
-    def test_debounce(self):
-        self.assertTrue(450 <= AddPanel.PREVIEW_DELAY <= 600)
-
-        for length in range(len("https://s"), len(URL) + 1):
-            self.write(URL[:length])
-        self.assertEqual(self.mock_timer.call_count, len(URL) - len("https://s") + 1)
-        self.mock_timer.assert_called_with(AddPanel.PREVIEW_DELAY)
-        self.loader.request.assert_not_called()
-
-        self.fire()
-        self.assertEqual(self.get_urls(), [URL])
-        self.assertTrue(self.is_shown())
-
-        # A change that does not affect the link
-        self.mock_timer.reset_mock()
-        self.write(URL + "\n")
-        self.mock_timer.assert_not_called()
-        self.assertTrue(self.is_shown())
-
-    def test_text_event(self):
-        """Pasting or clearing the text sends the event."""
-        self.panel.add_text(URL)
-        self.mock_timer.assert_called_once_with(AddPanel.PREVIEW_DELAY)
-        self.panel.urls.Clear()
-        self.assertEqual(self.panel._preview_url, "")
-
-    def test_last_link(self):
-        self.write("https://site/1\nhttps://site/2\n")
-        self.fire()
-        self.assertEqual(self.get_urls(), ["https://site/2"])
-
-        self.panel.show_preview(Preview("https://site/2", "b"))
-        self.panel._remove_previewed_url()
-        self.assertEqual(self.panel.get_urls(), ["https://site/1"])
-        self.assertFalse(self.is_shown())
-
-    def test_preview(self):
-        self.window.SetSize(self.window.GetMinSize())
-        self.window.Layout()
-        self.window._panel.Layout()
-        self.write(URL)
-        self.fire()
-        loading_height = self.panel.preview.GetSize().height
-        path = Path(self.options["save_path"], "a.png")
-        path.write_bytes(create_png())
-        self.emit(
-            PreviewLoaded(1, URL, Preview(URL, "A & B", "Me", 3723, thumbnail=path))
-        )
-
-        card = self.panel.preview
-        self.assertTrue(self.is_shown())
-        self.assertEqual(card.title.GetLabelText(), "A & B")
-        self.assertIn("1:02:03", card.detail.GetLabelText())
-        self.assertTrue(card.thumbnail.IsShown())
-        # The thumbnail is not cut
-        self.assertEqual(card.GetSize().height, loading_height)
-        self.assertGreaterEqual(
-            loading_height, card.FromDIP(wx.Size(*card.THUMBNAIL_SIZE)).height
-        )
-        self.assertEqual(
-            card.thumbnail.GetSize(), card.FromDIP(wx.Size(*card.THUMBNAIL_SIZE))
-        )
-
-        # The next one does not have thumbnail
-        self.panel.show_preview(Preview(URL, "B"))
-        self.assertFalse(card.thumbnail.IsShown())
-
-        self.write("")
-        self.loader.cancel.assert_called()
-        self.assertFalse(self.is_shown())
-
-    def test_no_preview(self):
-        """The problems are not reported and it's possible to download."""
-        self.write(URL)
-        self.fire()
-        self.emit(PreviewLoaded(1, URL, None))
-        self.assertFalse(self.is_shown())
-        self.assertFalse(self.window.info_bar.IsShown())
-        self.assertTrue(self.panel.download_button.IsEnabled())
-
-    def test_obsolete_preview(self):
-        self.write(URL)
-        self.loader.accept.return_value = False
-        self.emit(PreviewLoaded(1, URL, Preview(URL, "old")))
-        self.assertFalse(self.is_shown())
-
-    def test_text_without_links(self):
-        self.write("ytsearch:cats")
-        self.mock_timer.assert_not_called()
-        self.assertFalse(self.is_shown())
-
-    def test_missing_backend(self):
-        self.emit(RequirementsChecked(False, None))
-        self.write(URL)
-        self.fire()
-        self.loader.request.assert_not_called()
-        self.assertFalse(self.is_shown())
-
-        self.mock_timer.reset_mock()
-        self.emit(RequirementsChecked(True, FFMPEG))
-        self.mock_timer.assert_called_with(AddPanel.PREVIEW_DELAY)
-
-    def test_update_cancels_the_preview(self):
-        self.write(URL)
-        self.fire()
-        with mock.patch("youtube_dl_gui.controller.UpdateThread"):
-            self.window.update_backend()
-        self.loader.cancel.assert_called_with(force=True)
-        self.assertFalse(self.is_shown())
-
-    def test_long_title_does_not_change_the_window(self):
-        width = self.window._panel.GetSizer().GetMinSize().width
-        self.panel.show_preview(Preview(URL, "W" * 500, "W" * 500))
-        self.assertLessEqual(self.window._panel.GetSizer().GetMinSize().width, width)
-
-    def test_thumbnail_keeps_the_aspect_ratio(self):
-        path = Path(self.options["save_path"], "a.png")
-        path.write_bytes(create_png(20, 40))
-        bitmap = load_thumbnail(path, (96, 54)).GetBitmap(wx.Size(96, 54))
-        image = bitmap.ConvertToImage()
-        self.assertEqual(image.GetSize(), (96, 54))
-        visible = [x for x in range(96) if image.GetAlpha(x, 27) > 128]
-        self.assertAlmostEqual(len(visible), 27, delta=1)
-
-        path.write_bytes(b"not an image")
-        self.assertIsNone(load_thumbnail(path, (96, 54)))
 
 
 if __name__ == "__main__":

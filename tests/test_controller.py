@@ -17,12 +17,13 @@ from youtube_dl_gui.controller import QueueController
 from youtube_dl_gui.events import (
     Component,
     ItemChanged,
+    PreviewLoaded,
     QueueFinished,
     RequirementsChecked,
     UpdateFinished,
     UpdateProgress,
 )
-from youtube_dl_gui.models import DownloadState
+from youtube_dl_gui.models import DownloadState, DownloadUpdate, Preview, PreviewState
 from youtube_dl_gui.optionsmanager import OptionsManager
 
 
@@ -32,12 +33,19 @@ class ControllerTestCase(unittest.TestCase):
         self.addCleanup(temp_dir.cleanup)
         self.options = OptionsManager(temp_dir.name)
 
-        for name in ("wx", "DownloadManager", "UpdateThread", "RequirementsThread"):
+        for name in (
+            "wx",
+            "DownloadManager",
+            "PreviewLoader",
+            "UpdateThread",
+            "RequirementsThread",
+        ):
             patcher = mock.patch.object(module, name)
             setattr(self, name, patcher.start())
             self.addCleanup(patcher.stop)
 
         self.controller = QueueController(self.options)
+        self.loader = self.PreviewLoader.return_value
         self.messages = []
         Publisher.subscribe(self.on_list, module.LIST_TOPIC)
         Publisher.subscribe(self.on_items, module.ITEMS_TOPIC)
@@ -144,11 +152,14 @@ class TestEvents(ControllerTestCase):
 
 class TestQueue(ControllerTestCase):
     def test_add(self):
-        self.assertEqual(self.controller.add(["a", "b", "a"]), 2)
-        self.assertEqual(self.controller.add(["b"]), 0)
+        added = self.controller.add(["a", "b", "a"])
+        self.assertEqual(len(added), 2)
+        self.assertEqual(self.controller.add(["b"]), [])
         self.assertEqual(self.messages, ["list"])
 
         item = self.controller.downloads.get_items()[0]
+        self.assertEqual(item.object_id, added[0])
+        self.assertIs(item.state, DownloadState.READY)
         self.assertEqual(item.path, self.options.options["save_path"])
         self.DownloadManager.assert_not_called()
 
@@ -162,6 +173,7 @@ class TestQueue(ControllerTestCase):
         self.assertFalse(self.controller.update_backend())
 
         item.state = DownloadState.COMPLETED
+        self.messages.clear()
         event = QueueFinished(1, 2.0, False)
         self.controller.emit(event)
         self.controller.flush()
@@ -171,6 +183,7 @@ class TestQueue(ControllerTestCase):
     def test_item_added_while_finishing(self):
         self.add(1)
         self.controller.start()
+        self.messages.clear()
         self.controller.emit(QueueFinished(1, 2.0, False))
         self.controller.flush()
 
@@ -179,9 +192,11 @@ class TestQueue(ControllerTestCase):
         self.assertEqual(self.messages, [])
 
     def test_stopped_queue_does_not_start_again(self):
-        self.add(1)
+        (item,) = self.add(1)
         self.controller.start()
+        self.assertIs(item.state, DownloadState.QUEUED)
         self.controller.stop()
+        self.assertIs(item.state, DownloadState.READY)
         self.DownloadManager.return_value.stop_downloads.assert_called_once()
         self.controller.emit(QueueFinished(0, 2.0, True))
         self.controller.flush()
@@ -191,6 +206,7 @@ class TestQueue(ControllerTestCase):
         """The user interface always knows that the queue is not running."""
         self.add(1)
         self.controller.start()
+        self.messages.clear()
         self.controller.requirements = RequirementsChecked(False, None)
         self.controller.emit(QueueFinished(0, 2.0, False))
         self.controller.flush()
@@ -235,8 +251,94 @@ class TestQueue(ControllerTestCase):
 
         self.controller.remove_completed()
         self.assertEqual(self.get_urls(), "123")
-        self.controller.remove([item.object_id for item in items[1:]])
+        self.controller.remove([items[2].object_id, 999])
+        self.assertEqual(self.get_urls(), "13")
+
+    def test_remove_an_active_item(self):
+        """It's cancelled and it disappears when its process ends."""
+        items = self.add(2)
+        self.controller.start()
+        items[0].state = DownloadState.DOWNLOADING
+        self.controller.remove([items[0].object_id])
+        self.DownloadManager.return_value.cancel.assert_called_once_with(
+            items[0].object_id
+        )
+        self.controller.flush()
+        self.assertEqual(self.get_urls(), "01")
+
+        items[0].state = DownloadState.CANCELLED
+        self.controller.emit(ItemChanged(items[0].object_id))
+        self.controller.flush()
         self.assertEqual(self.get_urls(), "1")
+        self.assertIs(items[1].state, DownloadState.QUEUED)
+
+    def test_remove_deletes_the_preview(self):
+        (item,) = self.add(1)
+        item.preview = Preview("url0", "title")
+        self.controller.remove([item.object_id])
+        self.loader.cancel.assert_called_once_with(item.object_id)
+        self.loader.delete_files.assert_called_once_with(item.preview)
+
+    def test_start_only_one(self):
+        items = self.add(3)
+        self.assertTrue(self.controller.start([items[1].object_id]))
+        self.assertEqual(
+            [item.state for item in items],
+            [DownloadState.READY, DownloadState.QUEUED, DownloadState.READY],
+        )
+        # When it finishes the other ones are still waiting
+        items[1].state = DownloadState.COMPLETED
+        self.controller.emit(QueueFinished(1, 2.0, False))
+        self.controller.flush()
+        self.assertFalse(self.controller.is_running)
+        self.assertEqual(self.DownloadManager.call_count, 1)
+
+    def test_start_all(self):
+        """Only the ready items, in the order of the list."""
+        items = self.add(5)
+        for item, state in zip(items, (DownloadState.COMPLETED, DownloadState.PAUSED)):
+            item.state = state
+        self.controller.move_before([items[4].object_id], items[0].object_id)
+        self.controller.start()
+
+        fetched = []
+        while self.controller.downloads.fetch_next() is not None:
+            item = self.controller.downloads.fetch_next()
+            fetched.append(item.url)
+            item.state = DownloadState.COMPLETED
+        self.assertEqual(fetched, ["url4", "url2", "url3"])
+        self.assertIs(items[1].state, DownloadState.PAUSED)
+
+    def test_download_again(self):
+        """Finished items use the current options, but not the old information."""
+        (item,) = self.add(1)
+        preview = item.preview = Preview("url0", "title")
+        item.state = DownloadState.FAILED
+        item.error_message = "bad"
+        self.options.options["preset"] = "720p"
+        self.controller.start([item.object_id])
+        self.assertIs(item.state, DownloadState.QUEUED)
+        self.assertEqual((item.error_message, item.preview), ("", preview))
+        self.assertIn("720", " ".join(item.options))
+        self.assertIsNone(item.reuse_key)
+
+    def test_options_of_the_moment_of_the_download(self):
+        items = self.add(2)
+        items[1].options.append("--clip")
+        self.options.options.update(preset="720p", save_path="/other")
+        self.controller.start()
+        for item in items:
+            self.assertIn("720", " ".join(item.options))
+            self.assertEqual(item.path, "/other")
+        self.assertNotIn("--clip", items[0].options)
+        self.assertEqual(items[1].options[-1], "--clip")
+
+    def test_same_link_with_other_format(self):
+        (item,) = self.add(1)
+        self.options.options["preset"] = "720p"
+        self.assertEqual(self.controller.add(["url0"]), [])
+        item.state = DownloadState.COMPLETED
+        self.assertEqual(len(self.controller.add(["url0"])), 1)
 
     def test_move(self):
         ids = [item.object_id for item in self.add(5)]
@@ -250,6 +352,112 @@ class TestQueue(ControllerTestCase):
         ):
             self.controller.move([ids[index] for index in selection], up)
             self.assertEqual(self.get_urls(), expected)
+
+    def test_move_before(self):
+        ids = [item.object_id for item in self.add(4)]
+        self.controller.move_before([ids[3]], ids[0])
+        self.assertEqual(self.get_urls(), "3012")
+        self.controller.move_before([ids[3]], ids[0])  # Same position
+        self.assertEqual(self.messages, ["list"])
+
+
+class TestPreviews(ControllerTestCase):
+    URLS = ["https://site/1", "https://site/2"]
+
+    def set_requirements(self, has_backend: bool = True):
+        self.controller.emit(RequirementsChecked(has_backend, None))
+        self.controller.flush()
+
+    def get_requests(self) -> list:
+        return [call[0][1] for call in self.loader.request.call_args_list]
+
+    def get_states(self) -> list:
+        return [i.preview_state for i in self.controller.downloads.get_items()]
+
+    def test_one_request_for_each_link(self):
+        self.set_requirements()
+        self.controller.add(self.URLS)
+        self.controller.add([*self.URLS, "ytsearch:a"])
+        self.assertEqual(self.get_requests(), self.URLS)
+        self.assertEqual(
+            self.get_states(),
+            [PreviewState.LOADING, PreviewState.LOADING, PreviewState.UNAVAILABLE],
+        )
+
+    def test_backend_available_later(self):
+        self.controller.add(self.URLS)
+        self.set_requirements(False)
+        self.assertEqual(self.get_requests(), [])
+        self.set_requirements()
+        self.assertEqual(self.get_requests(), self.URLS)
+
+    def test_result(self):
+        self.set_requirements()
+        first, second = self.controller.add(self.URLS)
+        self.messages.clear()
+        preview = Preview(self.URLS[0], "title")
+        self.controller.emit(PreviewLoaded(1, first, preview))
+        self.controller.emit(PreviewLoaded(2, second, None))
+        self.controller.flush()
+        self.assertEqual(self.messages, [{first, second}])
+        self.assertEqual(
+            self.get_states(), [PreviewState.LOADED, PreviewState.UNAVAILABLE]
+        )
+        self.assertIs(self.controller.downloads.get_item(first).preview, preview)
+
+        # The preview is not affected by the download
+        self.controller.start()
+        item = self.controller.downloads.get_item(first)
+        item.apply(DownloadUpdate(DownloadState.COMPLETED))
+        self.controller.emit(QueueFinished(1, 2.0, False))
+        self.controller.flush()
+        self.assertIs(item.preview, preview)
+
+    def test_order_of_the_previews(self):
+        """The next downloads are the first ones."""
+        self.set_requirements()
+        ids = self.controller.add(f"https://site/{index}" for index in range(4))
+        keys = {i.preview_key for i in self.controller.downloads.get_items()}
+        self.assertNotIn(None, keys)
+
+        self.controller.start([ids[2]])
+        self.loader.prioritize.assert_called_with([ids[2], ids[0], ids[1], ids[3]])
+        self.controller.start()
+        self.loader.prioritize.assert_called_with(ids)
+        self.controller.move_before([ids[3]], ids[0])
+        self.loader.prioritize.assert_called_with([ids[3], *ids[:3]])
+        self.controller.move([ids[3]], up=False)
+        self.loader.prioritize.assert_called_with([ids[0], ids[3], *ids[1:3]])
+
+    def test_obsolete_result(self):
+        self.set_requirements()
+        (first,) = self.controller.add(self.URLS[:1])
+        self.loader.accept.return_value = False
+        self.controller.emit(PreviewLoaded(1, first, Preview("a", "old")))
+        self.controller.flush()
+        self.assertEqual(self.get_states(), [PreviewState.LOADING])
+
+    def test_update_of_the_backend(self):
+        """The file of the CLI Backend can't be in use."""
+        self.set_requirements()
+        self.controller.add(self.URLS)
+        self.controller.update_backend()
+        self.loader.cancel_all.assert_called_once_with()
+        self.assertEqual(self.get_states(), [PreviewState.PENDING] * 2)
+
+        self.controller.emit(UpdateFinished())
+        self.controller.flush()
+        self.assertEqual(self.get_requests(), self.URLS * 2)
+
+    def test_close(self):
+        """The downloads use the files, they must finish first."""
+        calls = mock.Mock()
+        calls.attach_mock(self.loader.close, "close")
+        calls.attach_mock(self.DownloadManager.return_value.join, "join")
+        self.add(1)
+        self.controller.start()
+        self.controller.close()
+        self.assertEqual(calls.mock_calls, [mock.call.join(), mock.call.close()])
 
 
 if __name__ == "__main__":

@@ -8,23 +8,23 @@ from __future__ import annotations
 
 import contextlib
 import json
-import re
 import shutil
 import struct
 import subprocess
 import tempfile
+import time
 from pathlib import Path
 from threading import Event as Flag
 from threading import Lock, Thread
 from typing import Any
-from urllib.parse import urlsplit
 from urllib.request import ProxyHandler, Request, build_opener
 
 from .downloaders import kill_process
 from .events import EventSink, PreviewLoaded
 from .jsruntime import add_js_runtime, get_js_runtime_options
-from .models import Preview
-from .utils import IS_WINDOWS, get_backend_path
+from .links import is_url
+from .models import DownloadItem, Preview, PreviewState, VideoInfo
+from .utils import IS_WINDOWS, LOW_PRIORITY_FLAG, get_backend_path, lower_priority
 
 INFO_TIMEOUT = 60
 THUMBNAIL_TIMEOUT = 10
@@ -34,6 +34,8 @@ MAX_THUMBNAIL_PIXELS = 4096 * 4096
 # Width in pixels, enough for the HiDPI screens
 THUMBNAIL_WIDTH = 320
 THUMBNAIL_ATTEMPTS = 3
+# Seconds. The sites usually keep the links of the files for some hours
+MAX_INFO_AGE = 30 * 60
 CHUNK_SIZE = 64 * 1024
 USER_AGENT = "Mozilla/5.0"
 
@@ -45,6 +47,8 @@ ACCESS_FLAGS = (
     "--impersonate",
     "--js-runtimes",
 )
+# Some sites are not asked for the subtitles if they are not enabled
+SUBTITLES_OPTIONS = ("write_subs", "write_all_subs", "write_auto_subs", "embed_subs")
 ACCESS_OPTIONS = (
     ("proxy", "--proxy"),
     ("user_agent", "--user-agent"),
@@ -55,16 +59,107 @@ ACCESS_OPTIONS = (
 )
 
 
-def is_url(text: str) -> bool:
-    """Return True if it's possible to show a preview of the text."""
-    if re.search(r"\s", text):
-        return False
+def _get_access_options(options: dict[str, Any]) -> tuple[list[str], bool]:
+    """Return the arguments needed to access the video.
 
-    try:
-        parts = urlsplit(text)
-        return parts.scheme.lower() in ("http", "https") and bool(parts.hostname)
-    except ValueError:
-        return False
+    Returns:
+        The arguments, and False if the user has other extra arguments.
+
+    """
+    command = []
+
+    for name, flag in ACCESS_OPTIONS:
+        if options.get(name):
+            command.extend((flag, options[name]))
+
+    extra = options.get("cmd_args", "").split()
+    is_complete = True
+    index = 0
+
+    while index < len(extra):
+        argument = extra[index]
+        index += 1
+
+        if argument in ACCESS_FLAGS and index < len(extra):
+            command.extend((argument, extra[index].strip("\"'")))
+            index += 1
+        elif argument == "--no-js-runtimes" or (
+            "=" in argument and argument.split("=", 1)[0] in ACCESS_FLAGS
+        ):
+            command.append(argument)
+        else:
+            is_complete = False
+
+    return command, is_complete
+
+
+def get_reuse_key(options: dict[str, Any]) -> tuple[str, ...] | None:
+    """Return a value that identifies the options which change the information.
+
+    Returns:
+        None if the download needs more information than the preview, or if it's
+        not possible to know it.
+
+    """
+    backend = get_backend_path(options)
+    access, is_complete = _get_access_options(options)
+
+    if (
+        not backend.name.lower().startswith("yt-dlp")
+        or not options.get("ignore_config")
+        or not is_complete
+        or any(options.get(name) for name in SUBTITLES_OPTIONS)
+    ):
+        return None
+
+    return (str(backend), *access)
+
+
+def is_reusable(info: dict[str, Any]) -> bool:
+    """Return True if yt-dlp can download the video with this information."""
+    return (
+        info.get("_type", "video") == "video"
+        and all(isinstance(info.get(name), str) for name in ("id", "extractor_key"))
+        and is_url(str(info.get("webpage_url")))
+        and bool(info.get("formats"))
+        # The information of a live stream changes all the time
+        and not info.get("is_live")
+        and info.get("live_status") in (None, "not_live", "was_live")
+    )
+
+
+def is_worth_waiting(item: DownloadItem) -> bool:
+    """Return True if the download will be able to use the preview being loaded.
+
+    Without waiting, the CLI Backend looks for the same video twice.
+
+    """
+    return (
+        item.preview_state is PreviewState.LOADING
+        and item.reuse_key is not None
+        and item.reuse_key == item.preview_key
+    )
+
+
+def get_info_options(item: DownloadItem) -> list[str]:
+    """Return the options to download the item without looking for it again.
+
+    Returns:
+        An empty list if the preview is not ready or if it's not useful.
+
+    """
+    info = item.preview.info if item.preview is not None else None
+
+    if (
+        info is None
+        or item.reuse_key is None
+        or info.key != item.reuse_key
+        or time.monotonic() - info.created > MAX_INFO_AGE
+        or not info.path.is_file()
+    ):
+        return []
+
+    return ["--load-info-json", str(info.path)]
 
 
 def get_command(url: str, options: dict[str, Any]) -> list[str]:
@@ -82,20 +177,7 @@ def get_command(url: str, options: dict[str, Any]) -> list[str]:
     if options.get("ignore_config"):
         command.append("--ignore-config")
 
-    for name, flag in ACCESS_OPTIONS:
-        if options.get(name):
-            command.extend((flag, options[name]))
-
-    extra = options.get("cmd_args", "").split()
-
-    for index, argument in enumerate(extra):
-        if argument in ACCESS_FLAGS and index + 1 < len(extra):
-            command.extend((argument, extra[index + 1].strip("\"'")))
-        elif argument.split("=", 1)[0] in ACCESS_FLAGS and "=" in argument:
-            command.append(argument)
-        elif argument == "--no-js-runtimes":
-            command.append(argument)
-
+    command.extend(_get_access_options(options)[0])
     command = add_js_runtime(command, get_js_runtime_options(backend))
 
     return [str(backend), *command, "--", url]
@@ -199,11 +281,13 @@ class PreviewThread(Thread):
     """Load only one preview.
 
     Args:
-        request_id, url: Values for the PreviewLoaded event.
+        request_id, object_id: Values for the PreviewLoaded event.
+
+        url: Link to load.
 
         options: Options of yt-dlg. They are copied.
 
-        directory: Where to save the thumbnail.
+        directory: Where to save the temporary files.
 
         emit: Receiver of the event. It's not called after cancel().
 
@@ -212,6 +296,7 @@ class PreviewThread(Thread):
     def __init__(
         self,
         request_id: int,
+        object_id: int,
         url: str,
         options: dict[str, Any],
         directory: Path,
@@ -219,6 +304,7 @@ class PreviewThread(Thread):
     ):
         super().__init__(name="Preview", daemon=True)
         self.request_id = request_id
+        self.object_id = object_id
         self.url = url
         self._options = dict(options)
         self._directory = directory
@@ -250,7 +336,7 @@ class PreviewThread(Thread):
             preview = None
 
         if not self._cancelled.is_set():
-            self._emit(PreviewLoaded(self.request_id, self.url, preview))
+            self._emit(PreviewLoaded(self.request_id, self.object_id, preview))
 
     def _load(self) -> Preview | None:
         info = json.loads(self._run_backend(get_command(self.url, self._options)))
@@ -258,6 +344,14 @@ class PreviewThread(Thread):
 
         if preview is None:
             return None
+
+        key = get_reuse_key(self._options)
+
+        if key is not None and is_reusable(info):
+            with contextlib.suppress(OSError):
+                path = self._directory / f"{self.request_id}.info.json"
+                path.write_text(json.dumps(info), encoding="utf-8")
+                preview = preview.with_info(VideoInfo(path, key, time.monotonic()))
 
         for url in get_thumbnail_urls(info)[:THUMBNAIL_ATTEMPTS]:
             if self._cancelled.is_set():
@@ -279,7 +373,9 @@ class PreviewThread(Thread):
 
         if IS_WINDOWS:
             # Hide subprocess window
-            kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+            kwargs["creationflags"] = (
+                getattr(subprocess, "CREATE_NO_WINDOW", 0) | LOW_PRIORITY_FLAG
+            )
         else:
             kwargs["start_new_session"] = True
 
@@ -294,6 +390,8 @@ class PreviewThread(Thread):
                 stderr=subprocess.DEVNULL,
                 **kwargs,
             )
+
+        lower_priority(proc.pid)
 
         try:
             return proc.communicate(timeout=INFO_TIMEOUT)[0]
@@ -330,77 +428,87 @@ class PreviewThread(Thread):
 
 
 class PreviewLoader:
-    """Load the previews, only the last request is valid.
+    """Load the previews of the downloads, only some of them at the same time.
 
-    The previews are remembered until close(). It must always be used from the
-    same thread.
+    It must always be used from the same thread. The files of the previews exist
+    until delete_files() or close().
 
     """
 
-    MAX_PREVIEWS = 20
+    MAX_THREADS = 2
 
     def __init__(self, emit: EventSink):
         self._emit = emit
         self._directory: Path | None = None
-        self._previews: dict[str, Preview] = {}
-        self._thread: PreviewThread | None = None
+        self._pending: list[tuple[int, str, dict[str, Any]]] = []
+        self._threads: dict[int, PreviewThread] = {}
         self._request_id = 0
 
-    def request(self, url: str, options: dict[str, Any]) -> None:
-        """Cancel the previous request and load the preview of the url."""
-        self.cancel()
+    def request(self, object_id: int, url: str, options: dict[str, Any]) -> None:
+        """Load the preview when there is a free thread."""
+        self.cancel(object_id)
+        self._pending.append((object_id, url, dict(options)))
+        self._start_next()
 
-        if url in self._previews:
-            self._emit(PreviewLoaded(self._request_id, url, self._previews[url]))
-            return
+    def prioritize(self, object_ids: list[int]) -> None:
+        """Load the waiting previews in the given order."""
+        order = {object_id: index for index, object_id in enumerate(object_ids)}
+        self._pending.sort(key=lambda item: order.get(item[0], len(order)))
 
-        if self._directory is None:
-            self._directory = Path(tempfile.mkdtemp(prefix="yt-dlg-preview-"))
+    def _start_next(self) -> None:
+        while self._pending and len(self._threads) < self.MAX_THREADS:
+            object_id, url, options = self._pending.pop(0)
 
-        self._thread = PreviewThread(
-            self._request_id, url, options, self._directory, self._emit
-        )
+            if self._directory is None:
+                self._directory = Path(tempfile.mkdtemp(prefix="yt-dlg-preview-"))
 
-    def cancel(self, force: bool = False) -> None:
-        """Forget the current request.
+            self._request_id += 1
+            self._threads[object_id] = PreviewThread(
+                self._request_id, object_id, url, options, self._directory, self._emit
+            )
 
-        Args:
-            force: Wait until the CLI Backend is not running.
+    def cancel(self, object_id: int) -> None:
+        """Forget the request of the download, if there is one."""
+        self._pending = [item for item in self._pending if item[0] != object_id]
+        thread = self._threads.pop(object_id, None)
 
-        """
-        self._request_id += 1
+        if thread is not None:
+            thread.cancel()
+            self._start_next()
 
-        if self._thread is not None:
-            self._thread.cancel(force)
+    def cancel_all(self) -> None:
+        """Forget all the requests and wait until the CLI Backend is not running."""
+        self._pending.clear()
+        threads = list(self._threads.values())
+        self._threads.clear()
 
-            if force:
-                self._thread.join(2)
+        for thread in threads:
+            thread.cancel(force=True)
 
-            self._thread = None
+        for thread in threads:
+            thread.join(2)
 
     def accept(self, event: PreviewLoaded) -> bool:
-        """Remember the preview. Returns False if the event is obsolete."""
-        if event.request_id != self._request_id:
+        """Return False if the event is obsolete. Start the next request."""
+        thread = self._threads.get(event.object_id)
+
+        if thread is None or thread.request_id != event.request_id:
+            self.delete_files(event.preview)
             return False
 
-        self._thread = None
-
-        if event.preview is not None:
-            self._previews[event.url] = event.preview
-
-            if len(self._previews) > self.MAX_PREVIEWS:
-                oldest = self._previews.pop(next(iter(self._previews)))
-
-                if oldest.thumbnail is not None:
-                    with contextlib.suppress(OSError):
-                        oldest.thumbnail.unlink()
-
+        del self._threads[event.object_id]
+        self._start_next()
         return True
 
+    @staticmethod
+    def delete_files(preview: Preview | None) -> None:
+        for path in preview.files if preview is not None else ():
+            with contextlib.suppress(OSError):
+                path.unlink()
+
     def close(self) -> None:
-        """Cancel the request and delete the thumbnails."""
-        self.cancel(force=True)
-        self._previews.clear()
+        """Cancel the requests and delete all the files."""
+        self.cancel_all()
 
         if self._directory is not None:
             shutil.rmtree(self._directory, ignore_errors=True)

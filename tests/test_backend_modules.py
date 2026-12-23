@@ -32,6 +32,7 @@ BACKEND_MODULES = (
     "ffmpegmanager",
     "formats",
     "jsruntime",
+    "links",
     "logmanager",
     "models",
     "optionsmanager",
@@ -53,6 +54,7 @@ UI_MODULES = (
     "mainframe",
     "optionsframe",
     "panels",
+    "queuepanel",
     "widgets",
 )
 

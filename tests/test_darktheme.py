@@ -360,7 +360,8 @@ class TestHotTheme(OptionsTestCase):
     def assert_theme(self, window, dark: bool) -> None:
         self.assertEqual(window._dark_mode, dark)
         add = window.add_panel
-        panels = (add, add.preview, window.queue_panel, window.action_bar)
+        rows = window.queue_panel.rows.values()
+        panels = (add, window.queue_panel, window.action_bar, *rows)
         for panel in (*panels, window.footer):
             self.assertEqual(panel._dark, dark)
         self.assertEqual(
@@ -390,7 +391,6 @@ class TestHotTheme(OptionsTestCase):
     def test_every_icon_is_loaded_again(self):
         window = self.create()
         window.action_bar.set_can_resume(True)
-        window.footer.set_running(True)
         with mock.patch("youtube_dl_gui.panels.get_icon", wraps=get_icon) as load:
             window.set_theme("dark")
         self.assertTrue(all(call[0][1] for call in load.call_args_list))
@@ -407,24 +407,62 @@ class TestHotTheme(OptionsTestCase):
         item = window.controller.downloads.get_items()[1]
         item.state = DownloadState.FAILED
         item.error_message = "Private"
+        window.queue_panel.update([item.object_id])
         window.queue_panel.select([item.object_id])
         window.queue_panel.update_detail()
-        window.add_panel.add_text("https://example.com")
+        window.add_panel.urls.SetValue("https://example.com")
         window._show_error("error")
         window.set_theme("dark")
-        self.assertEqual(window.add_panel.get_urls(), ["https://example.com"])
+        self.assertEqual(window.add_panel.urls.GetValue(), "https://example.com")
         self.assertTrue(window.info_bar.IsShown())
         self.assertEqual(window.queue_panel.get_selection(), [item])
         self.assertTrue(window.queue_panel.detail.IsShown())
+        self.assert_theme(window, True)
         # The icons of the rows are the ones of the new theme
-        model = window.queue_panel.model
-        self.assertTrue(model._dark)
-        status = model.GetValueByRow(1, model.STATUS).GetBitmapBundle()
-        size = status.GetDefaultSize()
+        row = window.queue_panel.rows[item.object_id]
+        self.assertTrue(row.is_selected)
+        bitmap = row.status_icon.GetBitmap()
+        expected = get_icon("FAILED", True).GetBitmap(bitmap.GetSize())
         self.assertEqual(
-            bytes(status.GetBitmap(size).ConvertToImage().GetData()),
-            bytes(get_icon("FAILED", True).GetBitmap(size).ConvertToImage().GetData()),
+            bytes(bitmap.ConvertToImage().GetData()),
+            bytes(expected.ConvertToImage().GetData()),
         )
+
+    def test_colours_of_the_rows(self):
+        """The text can be read, also when the row is selected."""
+
+        def get_contrast(first, second) -> float:
+            values = [
+                0.2126 * r**2.2 + 0.7152 * g**2.2 + 0.0722 * b**2.2
+                for r, g, b in (
+                    [value / 255 for value in colour.Get()[:3]]
+                    for colour in (first, second)
+                )
+            ]
+            return (max(values) + 0.05) / (min(values) + 0.05)
+
+        window = self.create()
+        window.controller.add(["a", "b"])
+        row, other = window.queue_panel.rows.values()
+        window.queue_panel.select([row.item.object_id])
+
+        with mock.patch.object(darktheme, "IS_WINDOWS", True), mock.patch.object(
+            mainframe, "apply_theme", lambda *_args: None
+        ):
+            for theme in ("dark", "light", "dark"):
+                window.set_theme(theme)
+                self.assertNotEqual(
+                    row.GetBackgroundColour(), other.GetBackgroundColour()
+                )
+                is_dark = sum(other.GetBackgroundColour().Get()[:3]) < 384
+                self.assertEqual(is_dark, theme == "dark")
+                for text in (row.title, row.detail, other.title, other.status):
+                    self.assertGreater(
+                        get_contrast(
+                            text.GetForegroundColour(), text.GetBackgroundColour()
+                        ),
+                        4.5,
+                    )
 
     def test_settings_cannot_be_saved(self):
         window = self.create()
@@ -489,7 +527,7 @@ class TestHotTheme(OptionsTestCase):
         native = text.GetBackgroundColour()
 
         with mock.patch.object(darktheme, "IS_WINDOWS", True), mock.patch.object(
-            mainframe, "apply_theme"
+            mainframe, "apply_theme", lambda *_args: None
         ), mock.patch.object(wx.SystemSettings, "GetAppearance") as appearance:
             appearance.return_value.AreAppsDark.return_value = False
             window.set_theme("dark")

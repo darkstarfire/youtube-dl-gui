@@ -6,7 +6,12 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/en/1.0.0/)
 ## [Unreleased]
 
 ### Added
-- Preview of the links with their title, duration and thumbnail
+- Preview of every link in the list of downloads, with its title, channel, duration and thumbnail. It stays there after the download, until the item is removed
+- Only one line for the links: paste, drop or write one or several links, they are separated and added to the list without duplicates
+- Download the videos faster, yt-dlp uses the information of the preview and only looks for the video again if that fails
+- Buttons to download or remove only one video, also while it is being downloaded
+- Drag the videos to change the order of the queue, or use Alt+Up and Alt+Down
+- Button to download all the videos of the list, in the same order
 - Presets for videos compatible with Android (720p) and with computers (1080p)
 - Select the theme: system, light or dark
 - Change the theme without a restart, there is a button in the main window to switch between light and dark
@@ -30,6 +35,7 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/en/1.0.0/)
 - Release for Python 3.8.3
 
 ### Fixed
+- The window stutters when several downloads start: the downloads wait for the previews that are being loaded, instead of looking for the videos twice, and the CLI Backend has less priority than the window
 - The Linux executable no longer shares its libraries with the programs that it opens, and the window does not wait for them
 - Show the translations when the system does not have the locale of the selected language
 - Translate the errors of yt-dlg and complete the German and Russian translations

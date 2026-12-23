@@ -1214,3 +1214,33 @@ msgstr "Mudar para o tema escuro"
 #: youtube_dl_gui/mainframe.py
 msgid "Unable to save the settings: {0}"
 msgstr "Não foi possível salvar as configurações: {0}"
+
+msgid "Paste a link above to add it to the list"
+msgstr "Cole um link acima para adicioná-lo à lista"
+
+msgid "Preview not available"
+msgstr "Prévia não disponível"
+
+msgid "There are no videos waiting in the list"
+msgstr "Não há vídeos pendentes na lista"
+
+msgid "Download all"
+msgstr "Baixar todos"
+
+msgid "Ready"
+msgstr "Pronto"
+
+msgid "Paste or drop one or more links"
+msgstr "Cole ou arraste um ou mais links"
+
+msgid "Start the videos of the list, in the same order"
+msgstr "Inicia os vídeos da lista, na mesma ordem"
+
+msgid "Download only this video"
+msgstr "Baixar apenas este item"
+
+msgid "Remove only this video"
+msgstr "Excluir apenas este item"
+
+msgid "Remove this video from the list?"
+msgstr "Remover este vídeo da lista?"

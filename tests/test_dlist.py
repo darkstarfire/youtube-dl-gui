@@ -47,6 +47,30 @@ class TestInsert(unittest.TestCase):
         self.assertEqual(dlist._items_dict, {0: mock_ditem})
 
 
+class TestMoveBefore(unittest.TestCase):
+
+    """Test case for the DownloadList move_before method."""
+
+    def test_move_before(self):
+        for selection, target, expected in (
+            ((3,), 0, [3, 0, 1, 2, 4]),
+            ((0,), 3, [1, 2, 0, 3, 4]),
+            ((0,), None, [1, 2, 3, 4, 0]),
+            ((3, 1), 0, [1, 3, 0, 2, 4]),
+            ((0, 4), 2, [1, 0, 4, 2, 3]),
+            # The target is moving, or it does not exist any more
+            ((1, 2), 1, [0, 1, 2, 3, 4]),
+            ((0, 2), 2, [1, 0, 2, 3, 4]),
+            ((0,), 99, [1, 2, 3, 4, 0]),
+            ((99,), 0, [0, 1, 2, 3, 4]),
+        ):
+            with self.subTest(selection=selection, target=target):
+                dlist = DownloadList([mock.Mock(object_id=i) for i in range(5)])
+                changed = dlist.move_before(selection, target)
+                self.assertEqual(dlist._items_list, expected)
+                self.assertEqual(changed, expected != [0, 1, 2, 3, 4])
+
+
 class TestRemove(unittest.TestCase):
 
     """Test case for the DownloadList remove method."""

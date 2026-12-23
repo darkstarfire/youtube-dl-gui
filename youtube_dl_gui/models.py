@@ -10,7 +10,7 @@ from enum import Enum
 from functools import wraps
 from pathlib import Path
 from threading import RLock
-from typing import Any, Callable
+from typing import Any, Callable, Iterable
 
 _SYNC_LOCK = RLock()
 
@@ -30,8 +30,13 @@ def synchronized(lock: RLock) -> Callable[..., Any]:
 
 
 class DownloadState(Enum):
-    """State of a download."""
+    """State of a download.
 
+    The READY items are only in the list. The QUEUED ones will be downloaded.
+
+    """
+
+    READY = "ready"
     QUEUED = "queued"
     PREPARING = "preparing"
     DOWNLOADING = "downloading"
@@ -69,6 +74,33 @@ class DownloadResult(Enum):
     FILESIZE_ABORT = "filesize_abort"
 
 
+class PreviewState(Enum):
+    """State of the preview of a download, it does not depend on DownloadState."""
+
+    PENDING = "pending"
+    LOADING = "loading"
+    LOADED = "loaded"
+    UNAVAILABLE = "unavailable"
+
+
+@dataclass(frozen=True)
+class VideoInfo:
+    """Information of the CLI Backend that is useful to start the download.
+
+    Attributes:
+        path: Temporary JSON file.
+
+        key: Options used to get the information, see preview.get_reuse_key().
+
+        created: Value of time.monotonic(), the links of the files expire.
+
+    """
+
+    path: Path
+    key: tuple[str, ...]
+    created: float
+
+
 @dataclass(frozen=True)
 class Preview:
     """Information of a link before downloading it.
@@ -80,6 +112,8 @@ class Preview:
 
         thumbnail: Path of a temporary image or None.
 
+        info: None if it's not possible to use it for the download.
+
     """
 
     url: str
@@ -89,9 +123,19 @@ class Preview:
     is_playlist: bool = False
     playlist_count: int | None = None
     thumbnail: Path | None = None
+    info: VideoInfo | None = None
 
     def with_thumbnail(self, thumbnail: Path) -> Preview:
         return replace(self, thumbnail=thumbnail)
+
+    def with_info(self, info: VideoInfo) -> Preview:
+        return replace(self, info=info)
+
+    @property
+    def files(self) -> list[Path]:
+        """Temporary files of the preview."""
+        paths = (self.thumbnail, self.info.path if self.info else None)
+        return [path for path in paths if path is not None]
 
 
 @dataclass(frozen=True)
@@ -133,13 +177,31 @@ class DownloadItem:
 
         options: Options list to use during the download phase.
 
+        object_id: Identity of the item. By default it depends on the url
+            and the options.
+
+    Attributes:
+        default_options: Options without the changes made only for this item.
+
+        reuse_key: The information of the preview is only valid for the
+            download if it was loaded with the same key.
+
+        preview_key: Key used to load the preview.
+
     """
 
-    def __init__(self, url: str, options: list[str]):
+    def __init__(self, url: str, options: list[str], object_id: int | None = None):
         self.url: str = url
         self.options: list[str] = options
-        self.object_id: int = hash(url + str(options))
+        self.object_id: int = (
+            hash(url + str(options)) if object_id is None else object_id
+        )
+        self.default_options: list[str] = list(options)
         self.path: str = ""
+        self.preview: Preview | None = None
+        self.preview_state = PreviewState.PENDING
+        self.reuse_key: tuple[str, ...] | None = None
+        self.preview_key: tuple[str, ...] | None = None
         self.state: DownloadState = DownloadState.QUEUED
         self._clear()
 
@@ -167,7 +229,7 @@ class DownloadItem:
         return str(self.files[-1].parent) if self.files else self.path
 
     def reset(self) -> None:
-        """Put the item in the queue again."""
+        """Put the item in the queue again. It keeps the preview."""
         if self.state.is_active:
             raise RuntimeError("Cannot reset an active item")
 
@@ -305,6 +367,27 @@ class DownloadList:
             return True
 
         return False
+
+    @synchronized(_SYNC_LOCK)
+    def move_before(self, object_ids: Iterable[int], target: int | None) -> bool:
+        """Move the items, keeping the order between them.
+
+        Args:
+            target: The items will be before this one. None to move them to the end.
+
+        Returns:
+            True if the sequence has changed.
+
+        """
+        moving = set(object_ids)
+        old = self._items_list
+
+        # The target can be one of the items: use the next one that is not moving
+        index = old.index(target) if target in self._items_dict else len(old)
+        before = [item for item in old[:index] if item not in moving]
+        after = [item for item in old[index:] if item not in moving]
+        self._items_list = [*before, *(i for i in old if i in moving), *after]
+        return self._items_list != old
 
     @synchronized(_SYNC_LOCK)
     def get_item(self, object_id: int) -> DownloadItem | None:

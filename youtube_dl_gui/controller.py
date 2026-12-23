@@ -6,8 +6,9 @@ Everything else in this module must be called from the GUI thread.
 """
 from __future__ import annotations
 
+from itertools import count
 from threading import Lock
-from typing import TYPE_CHECKING, Any, Iterable
+from typing import TYPE_CHECKING, Any, Callable, Iterable
 
 import wx
 
@@ -25,9 +26,10 @@ from .events import (
     UpdateProgress,
     UpdateSucceeded,
 )
-from .models import DownloadItem, DownloadList, DownloadState
+from .links import is_url
+from .models import DownloadItem, DownloadList, DownloadState, PreviewState
 from .parsers import OptionsParser
-from .preview import PreviewLoader
+from .preview import PreviewLoader, get_reuse_key
 from .updatemanager import RequirementsThread, UpdateThread
 
 if TYPE_CHECKING:
@@ -67,6 +69,9 @@ class QueueController:
         self._manager: DownloadManager | None = None
         self._update_thread: UpdateThread | None = None
         self._preview_loader = PreviewLoader(self.emit)
+        self._object_ids = count(1)
+        # Active items that will be removed when their process ends
+        self._removing: set[int] = set()
 
         self._events: list[Event] = []
         self._events_lock = Lock()
@@ -103,11 +108,18 @@ class QueueController:
             event.object_id for event in events if isinstance(event, ItemChanged)
         }
 
+        # The previews are part of the items
+        for event in events:
+            if isinstance(event, PreviewLoaded) and self._set_preview(event):
+                object_ids.add(event.object_id)
+
         if object_ids:
             Publisher.sendMessage(ITEMS_TOPIC, object_ids=object_ids)
 
+        self._remove_cancelled()
+
         for index, event in enumerate(events):
-            if isinstance(event, ItemChanged) or (
+            if isinstance(event, (ItemChanged, PreviewLoaded)) or (
                 # Only the last progress is useful
                 isinstance(event, UpdateProgress)
                 and any(
@@ -124,20 +136,20 @@ class QueueController:
                 self._manager.join()
                 self._manager = None
 
-            # Items added when the manager was already finishing
-            if not event.stopped and self.start():
+            # Items queued when the manager was already finishing
+            if self._start_manager():
                 return
         elif isinstance(event, UpdateFinished):
             if self._update_thread is not None:
                 self._update_thread.join()
                 self._update_thread = None
+
+            self._request_previews()
         elif isinstance(event, RequirementsChecked):
             self.requirements = event
+            self._request_previews()
         elif isinstance(event, UpdateSucceeded):
             self.check_requirements()
-        elif isinstance(event, PreviewLoaded):
-            if not self._preview_loader.accept(event):
-                return
 
         Publisher.sendMessage(EVENT_TOPIC, event=event)
 
@@ -161,38 +173,102 @@ class QueueController:
             self.requirements is None or self.requirements.has_backend
         )
 
-    def add(self, urls: Iterable[str]) -> int:
-        """Add the urls with the current options.
+    def add(self, urls: Iterable[str]) -> list[int]:
+        """Add the urls to the list and load their previews.
 
         Returns:
-            Number of new items, the ones that are already in the queue are ignored.
+            Identifiers of the new items. The urls that are already waiting, or
+            that were downloaded with the same options, are ignored.
 
         """
-        added = 0
+        options = self.opt_manager.options
+        added = []
 
         for url in urls:
-            # Every item has its own list, see the clip option
             item = DownloadItem(
-                url, self._options_parser.parse(self.opt_manager.options)
+                url, self._options_parser.parse(options), next(self._object_ids)
             )
-            item.path = self.opt_manager.options["save_path"]
 
-            if not self.downloads.has_item(item.object_id):
-                self.downloads.insert(item)
-                added += 1
+            if any(
+                other.url == url
+                and (
+                    not other.state.is_finished
+                    or other.default_options == item.default_options
+                )
+                for other in self.downloads.get_items()
+            ):
+                continue
+
+            item.state = DownloadState.READY
+            item.path = options["save_path"]
+            self.downloads.insert(item)
+            added.append(item.object_id)
 
         if added:
+            self._request_previews()
             Publisher.sendMessage(LIST_TOPIC)
 
         return added
 
-    def start(self, install_ffmpeg: bool = False) -> bool:
-        """Start the queued downloads.
+    def update_options(self, item: DownloadItem) -> None:
+        """Use the current options, the user can change them after adding the item.
+
+        The options only for this item, e.g. to clip the video, are kept.
+
+        """
+        old, options = item.default_options, self.opt_manager.options
+
+        if item.options[: len(old)] != old:
+            # It's not possible to know what was changed
+            return
+
+        item.default_options = self._options_parser.parse(options)
+        item.options = [*item.default_options, *item.options[len(old) :]]
+        item.path = options["save_path"]
+        item.reuse_key = get_reuse_key(options)
+
+    def start(
+        self, object_ids: Iterable[int] | None = None, install_ffmpeg: bool = False
+    ) -> bool:
+        """Download the given items, or all the ready ones.
+
+        The finished and paused items are only downloaded if they are given.
 
         Returns:
             True if the queue is running.
 
         """
+        if not self.can_download:
+            return False
+
+        selection = None if object_ids is None else set(object_ids)
+        changed = set()
+
+        for item in self.downloads.get_items():
+            if selection is not None and item.object_id not in selection:
+                continue
+
+            if item.state.is_finished and selection is not None:
+                item.reset()
+                self.update_options(item)
+                # Whatever happened, load everything again
+                item.reuse_key = None
+                changed.add(item.object_id)
+            elif item.state is DownloadState.READY or (
+                item.state is DownloadState.PAUSED and selection is not None
+            ):
+                self.update_options(item)
+                item.state = DownloadState.QUEUED
+                changed.add(item.object_id)
+
+        if changed:
+            self._sort_previews()
+            self._items_changed(changed)
+
+        return self._start_manager(install_ffmpeg)
+
+    def _start_manager(self, install_ffmpeg: bool = False) -> bool:
+        """Start the queued downloads."""
         if self.is_running:
             return True
 
@@ -210,15 +286,28 @@ class QueueController:
 
     def stop(self) -> None:
         """Stop the active downloads and don't start the queued ones."""
-        if self._manager is not None:
-            self._manager.stop_downloads()
+        if self._manager is None:
+            return
+
+        self._manager.stop_downloads()
+        waiting = [
+            item.object_id
+            for item in self.downloads.get_items()
+            if self.downloads.change_state(
+                item.object_id, DownloadState.READY, DownloadState.QUEUED
+            )
+        ]
+
+        if waiting:
+            self._items_changed(waiting)
 
     def cancel(self, object_ids: Iterable[int]) -> None:
-        """Cancel the active, queued and paused items."""
+        """Cancel the items that are not finished."""
         for object_id in object_ids:
             if not self.downloads.change_state(
                 object_id,
                 DownloadState.CANCELLED,
+                DownloadState.READY,
                 DownloadState.QUEUED,
                 DownloadState.PAUSED,
             ):
@@ -228,40 +317,61 @@ class QueueController:
         self._items_changed(object_ids)
 
     def pause(self, object_ids: Iterable[int]) -> None:
-        """Pause the queued items. The active ones can't be paused."""
+        """Exclude the items from the queue. The active ones can't be paused."""
         for object_id in object_ids:
             self.downloads.change_state(
-                object_id, DownloadState.PAUSED, DownloadState.QUEUED
+                object_id,
+                DownloadState.PAUSED,
+                DownloadState.READY,
+                DownloadState.QUEUED,
             )
 
         self._items_changed(object_ids)
 
     def resume(self, object_ids: Iterable[int]) -> None:
-        for object_id in object_ids:
-            self.downloads.change_state(
-                object_id, DownloadState.QUEUED, DownloadState.PAUSED
-            )
-
-        self._items_changed(object_ids)
-        self.start()
+        self._start_items(object_ids, lambda state: state is DownloadState.PAUSED)
 
     def retry(self, object_ids: Iterable[int]) -> None:
         """Download the finished items again."""
-        for object_id in object_ids:
-            item = self.downloads.get_item(object_id)
+        self._start_items(object_ids, lambda state: state.is_finished)
 
-            if item is not None and item.state.is_finished:
-                item.reset()
-
-        self._items_changed(object_ids)
-        self.start()
+    def _start_items(
+        self, object_ids: Iterable[int], condition: Callable[[DownloadState], bool]
+    ) -> None:
+        items = map(self.downloads.get_item, object_ids)
+        self.start([i.object_id for i in items if i is not None and condition(i.state)])
 
     def remove(self, object_ids: Iterable[int]) -> None:
-        """Remove the items that are not active."""
-        for object_id in object_ids:
-            self.downloads.remove(object_id)
+        """Remove the items. The active ones are cancelled first."""
+        for object_id in list(object_ids):
+            item = self.downloads.get_item(object_id)
+
+            if item is None:
+                continue
+
+            if self.downloads.remove(object_id):
+                self._preview_loader.cancel(object_id)
+                self._preview_loader.delete_files(item.preview)
+                self._removing.discard(object_id)
+            else:
+                self._removing.add(object_id)
+
+                if self._manager is not None:
+                    self._manager.cancel(object_id)
 
         Publisher.sendMessage(LIST_TOPIC)
+
+    def _remove_cancelled(self) -> None:
+        """Remove the items that were active when the user removed them."""
+        items = [self.downloads.get_item(object_id) for object_id in self._removing]
+        finished = [
+            item.object_id
+            for item in items
+            if item is not None and not item.state.is_active
+        ]
+
+        if finished:
+            self.remove(finished)
 
     def remove_completed(self) -> None:
         self.remove(
@@ -283,34 +393,61 @@ class QueueController:
             elif not blocked:
                 move(object_id)
 
+        self._sort_previews()
+
         Publisher.sendMessage(LIST_TOPIC)
 
-    # Preview of the links
+    def move_before(self, object_ids: Iterable[int], target: int | None) -> None:
+        """Move the items before the target, or to the end if it's None."""
+        if self.downloads.move_before(object_ids, target):
+            self._sort_previews()
+            Publisher.sendMessage(LIST_TOPIC)
 
-    def request_preview(self, url: str) -> bool:
-        """Load the preview of the url, the result is a PreviewLoaded event.
+    # Previews
 
-        The previous request is cancelled.
-
-        Returns:
-            False if it's not possible now.
-
-        """
-        self.cancel_preview()
-
+    def _request_previews(self) -> None:
+        """Load the missing previews, if there is a CLI Backend."""
         if (
             self.requirements is None
             or not self.requirements.has_backend
             or self.is_updating
         ):
+            return
+
+        for item in self.downloads.get_items():
+            if item.preview_state is not PreviewState.PENDING:
+                continue
+
+            if is_url(item.url):
+                item.preview_state = PreviewState.LOADING
+                item.preview_key = get_reuse_key(self.opt_manager.options)
+                self._preview_loader.request(
+                    item.object_id, item.url, self.opt_manager.options
+                )
+            else:
+                item.preview_state = PreviewState.UNAVAILABLE
+
+    def _sort_previews(self) -> None:
+        """Load first the previews of the next downloads."""
+        items = self.downloads.get_items()
+        items.sort(key=lambda item: item.state is not DownloadState.QUEUED)
+        self._preview_loader.prioritize([item.object_id for item in items])
+
+    def _set_preview(self, event: PreviewLoaded) -> bool:
+        """Return True if the item has changed."""
+        if not self._preview_loader.accept(event):
             return False
 
-        self._preview_loader.request(url, self.opt_manager.options)
-        return True
+        item = self.downloads.get_item(event.object_id)
 
-    def cancel_preview(self) -> None:
-        """There will be no event for the current request."""
-        self._preview_loader.cancel()
+        if item is None:
+            return False
+
+        item.preview = event.preview
+        item.preview_state = (
+            PreviewState.UNAVAILABLE if event.preview is None else PreviewState.LOADED
+        )
+        return True
 
     # Third party binaries
 
@@ -331,7 +468,13 @@ class QueueController:
             return False
 
         # Windows can't replace the CLI Backend while it's running
-        self._preview_loader.cancel(force=True)
+        self._preview_loader.cancel_all()
+
+        for item in self.downloads.get_items():
+            # They will be requested again after the update
+            if item.preview_state is PreviewState.LOADING:
+                item.preview_state = PreviewState.PENDING
+
         self._update_thread = UpdateThread(self.opt_manager, self.emit, **kwargs)
         return True
 
@@ -340,11 +483,14 @@ class QueueController:
         with self._events_lock:
             self._closed = True
 
-        self._preview_loader.close()
+        self._preview_loader.cancel_all()
 
         if self._manager is not None:
             self._manager.stop_downloads()
             self._manager.join()
+
+        # The downloads use the files of the previews
+        self._preview_loader.close()
 
         if self._update_thread is not None:
             self._update_thread.cancel()
