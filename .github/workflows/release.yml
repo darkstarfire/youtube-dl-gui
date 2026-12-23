@@ -75,7 +75,7 @@ jobs:
     - name: Build Binary using PyInstaller ManyLinux 2.28 Docker Action
       uses: oleksis/pyinstaller-manylinux@v2.3.1
       with:
-        pyinstaller-params: "['-w', '-F', '--add-data=youtube_dl_gui/data:youtube_dl_gui/data', '--add-data=youtube_dl_gui/locale:youtube_dl_gui/locale', '--exclude-module=tests', '--name=yt-dlg', 'youtube_dl_gui/__main__.py']"
+        pyinstaller-params: "['-w', '-F', '--add-data=youtube_dl_gui/data:youtube_dl_gui/data', '--add-data=youtube_dl_gui/locale:youtube_dl_gui/locale', '--exclude-module=tests', '--runtime-hook=runtime_hooks/gio_modules.py', '--name=yt-dlg', 'youtube_dl_gui/__main__.py']"
     - name: Upload Binary Distribution to Release
       id: upload-release-binary
       uses: actions/upload-release-asset@v1
