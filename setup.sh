@@ -9,7 +9,7 @@ PYTHON_VERSION=3.10
 PYINSTALLER_VERSION=5.13.0
 
 # libpng16
-curl -L -O -C - https://newcontinuum.dl.sourceforge.net/project/libpng/libpng16/1.6.40/libpng-1.6.40.tar.gz
+curl -L -O -C - https://downloads.sourceforge.net/project/libpng/libpng16/1.6.40/libpng-1.6.40.tar.gz
 tar -xzf libpng-1.6.40.tar.gz
 pushd libpng-1.6.40
 ./configure
