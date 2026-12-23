@@ -66,7 +66,7 @@ jobs:
         asset_content_type: application/octet-stream
     - name: Get SHA2-256SUMS for yt-dlg.exe
       id: sha2_file
-      run: echo "sha2_windows=$((Get-FileHash dist\yt-dlg.exe -Algorithm SHA256).Hash.ToLower())" >> $GITHUB_OUTPUT
+      run: echo "sha2_windows=$((Get-FileHash dist\yt-dlg.exe -Algorithm SHA256).Hash.ToLower())" >> $env:GITHUB_OUTPUT
   build_ubuntu_bdist:
     needs: build_windows_exe
     runs-on: ubuntu-latest
