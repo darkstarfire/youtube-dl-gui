@@ -45,26 +45,24 @@ result["same_c_environment"] = all(
 )
 if os.listdir(directory):
     pixbuf = ctypes.CDLL("libgdk_pixbuf-2.0.so.0")
-    glib = ctypes.CDLL("libglib-2.0.so.0")
     gio = ctypes.CDLL("libgio-2.0.so.0")
     for library, name, arguments, restype in (
-        (pixbuf, "gdk_pixbuf_get_formats", [], ctypes.c_void_p),
-        (glib, "g_slist_length", [ctypes.c_void_p], ctypes.c_uint),
-        (glib, "g_slist_nth_data", [ctypes.c_void_p, ctypes.c_uint], ctypes.c_void_p),
-        (pixbuf, "gdk_pixbuf_format_get_name", [ctypes.c_void_p], ctypes.c_char_p),
+        (
+            pixbuf,
+            "gdk_pixbuf_new_from_file",
+            [ctypes.c_char_p, ctypes.c_void_p],
+            ctypes.c_void_p,
+        ),
         (gio, "g_vfs_get_default", [], ctypes.c_void_p),
     ):
         function = getattr(library, name)
         function.argtypes, function.restype = arguments, restype
-    formats = pixbuf.gdk_pixbuf_get_formats()
-    result["formats"] = [
-        pixbuf.gdk_pixbuf_format_get_name(glib.g_slist_nth_data(formats, i)).decode()
-        for i in range(glib.g_slist_length(formats))
-    ]
     gio.g_vfs_get_default()
+    # Some versions can open it without modules
+    pixbuf.gdk_pixbuf_new_from_file(os.fsencode(directory + "/image.svg"), None)
     maps = open("/proc/self/maps").read()
     result["modules"] = [
-        name for name in ("gvfs", "dconf", "librsvg", "pixbufloader") if name in maps
+        name for name in ("gvfs", "dconf", "pixbufloader") if name in maps
     ]
 print(json.dumps(result))
 """ % (
@@ -111,13 +109,14 @@ class TestSystemModules(unittest.TestCase):
     def test_modules_are_not_loaded(self):
         """The SVG loader of the system closed yt-dlg in the preferences."""
         self.add_libraries()
+        (self.directory / "image.svg").write_text(
+            '<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"/>'
+        )
 
         for variables in ({}, VARIABLES):
             with self.subTest(variables=variables):
                 result = self.run_hook(**variables)
                 self.assertEqual(result["modules"], [])
-                self.assertNotIn("svg", result["formats"])
-                self.assertIn("png", result["formats"])
                 self.assertTrue(result["same_environment"])
                 self.assertTrue(result["same_c_environment"])
 

@@ -163,6 +163,9 @@ class TestLongTexts(OptionsTestCase):
         for child in window.GetChildren():
             if isinstance(child, wx.TopLevelWindow) or not child.IsShown():
                 continue
+            if isinstance(child, wx.InfoBar) and "gtk3" not in wx.PlatformInfo:
+                # wx makes its layout and it cuts the longest messages
+                continue
             if isinstance(child, (wx.Button, wx.CheckBox, wx.StaticText)):
                 # The paths can be cut, their minimum width is 1
                 right = child.GetPosition().x + child.GetSize().width

@@ -737,14 +737,14 @@ class MainFrame(wx.Frame):
             self._message = ""
             backend = event.name
             name = backend or self._get_component_name(event.component)
-            retry: Callable[[], Any] = {
+            retries: dict[Component, Callable[[], Any]] = {
                 Component.BACKEND: lambda: self.update_backend(backend),
                 Component.FFMPEG: self.install_ffmpeg,
                 Component.APP: self._update_app,
-            }[event.component]
+            }
             self._show_error(
                 _("Failed to install {0}: {1}").format(name, translate(event.message)),
-                (_("Try again"), retry),
+                (_("Try again"), retries[event.component]),
             )
         elif isinstance(event, ReleaseFound):
             self._release = event

@@ -74,4 +74,4 @@ jobs:
     - name: Build Translations
       run: python setup.py build_trans
     - name: Tests
-      run: xvfb-run -a python -m pytest tests
+      run: xvfb-run -a -s "-noreset" python -m pytest tests

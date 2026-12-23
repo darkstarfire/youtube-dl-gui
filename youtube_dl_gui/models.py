@@ -303,11 +303,10 @@ class DownloadItem:
             self.progress = 100.0
 
     def __eq__(self, other: object) -> bool:
-        return (
-            self.object_id == other.object_id
-            if isinstance(other, DownloadItem)
-            else NotImplemented
-        )
+        if not isinstance(other, DownloadItem):
+            return NotImplemented
+
+        return self.object_id == other.object_id
 
     def __repr__(self) -> str:
         return f"<{self.__class__.__name__}({self.url}, {self.state.name})>"

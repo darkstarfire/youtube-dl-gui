@@ -66,7 +66,7 @@ def _get_access_options(options: dict[str, Any]) -> tuple[list[str], bool]:
         The arguments, and False if the user has other extra arguments.
 
     """
-    command = []
+    command: list[str] = []
 
     for name, flag in ACCESS_OPTIONS:
         if options.get(name):

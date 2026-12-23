@@ -1104,7 +1104,9 @@ class TestYoutubeDLDownloader(unittest.TestCase):
                 kwargs = mocks["Popen"].call_args[1]
                 downloader._proc = None
 
-            self.assertEqual(kwargs["creationflags"], 512 if is_windows else 0)
+            # The priority only has a value in Windows
+            flags = 512 | downloaders.LOW_PRIORITY_FLAG if is_windows else 0
+            self.assertEqual(kwargs["creationflags"], flags)
             self.assertEqual(kwargs.get("start_new_session", False), not is_windows)
             self.assertEqual(kwargs["startupinfo"] is not None, is_windows)
 
