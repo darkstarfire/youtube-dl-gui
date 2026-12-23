@@ -4,22 +4,20 @@ on:
   push:
     tags:
       - 'v*'
+    branches:
+      # Build the executables, but don't publish them
+      - 'test/**'
 
 permissions:
-  # Create the release and upload its files
-  contents: write
+  contents: read
 
 jobs:
   build_windows_exe:
     runs-on: windows-latest
-    outputs:
-      yt-dlg_version: ${{ steps.dump_version.outputs.yt-dlg_version }}
-      upload_url: ${{ steps.create_release.outputs.upload_url }}
-      sha2_windows: ${{ steps.sha2_file.outputs.sha2_windows }}
     steps:
-    - uses: actions/checkout@v3
+    - uses: actions/checkout@v7
     - name: Set up Python 3.10.10
-      uses: actions/setup-python@v4
+      uses: actions/setup-python@v7
       with:
           python-version: '3.10.10'
           architecture: 'x64'
@@ -33,83 +31,59 @@ jobs:
     - name: Build PyInstaller
       run: |
         pyinstaller -w -F --icon=youtube_dl_gui/data/pixmaps/youtube-dl-gui.ico --add-data="youtube_dl_gui/data;youtube_dl_gui/data" --add-data="youtube_dl_gui/locale;youtube_dl_gui/locale" --exclude-module=tests --version-file=file_version_info.txt --noconfirm --name=yt-dlg youtube_dl_gui/__main__.py
-    - name: Dump version
-      id: dump_version
-      shell: python
-      run: |
-        import json
-        import os
-        import re
-
-        exec(compile(open('youtube_dl_gui/version.py').read(), 'youtube_dl_gui/version.py', 'exec'))
-        with open(os.environ['GITHUB_OUTPUT'], 'a') as fh:
-            print(f'yt-dlg_version={__version__}', file=fh)
-    - name: Create Release
-      id: create_release
-      uses: actions/create-release@v1
-      env:
-        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    - uses: actions/upload-artifact@v7
       with:
-        tag_name: ${{ github.ref }}
-        release_name: yt-dlg ${{ steps.dump_version.outputs.yt-dlg_version }}
-        draft: false
-        prerelease: false
-    - name: Upload Executable yt-dlg.exe
-      id: upload-release-asset
-      uses: actions/upload-release-asset@v1
-      env:
-        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      with:
-        upload_url: ${{ steps.create_release.outputs.upload_url }}
-        asset_path: ./dist/yt-dlg.exe
-        asset_name: yt-dlg.exe
-        asset_content_type: application/octet-stream
-    - name: Get SHA2-256SUMS for yt-dlg.exe
-      id: sha2_file
-      run: echo "sha2_windows=$((Get-FileHash dist\yt-dlg.exe -Algorithm SHA256).Hash.ToLower())" >> $env:GITHUB_OUTPUT
+        name: windows
+        path: dist/yt-dlg.exe
+        if-no-files-found: error
+        retention-days: 7
   build_ubuntu_bdist:
-    needs: build_windows_exe
     runs-on: ubuntu-latest
     steps:
-    - uses: actions/checkout@v3
+    - uses: actions/checkout@v7
     - name: Build Binary using PyInstaller ManyLinux 2.28 Docker Action
       uses: oleksis/pyinstaller-manylinux@v2.3.1
       with:
-        pyinstaller-params: "['-w', '-F', '--add-data=youtube_dl_gui/data:youtube_dl_gui/data', '--add-data=youtube_dl_gui/locale:youtube_dl_gui/locale', '--exclude-module=tests', '--runtime-hook=runtime_hooks/system_modules.py', '--strip', '--name=yt-dlg', 'youtube_dl_gui/__main__.py']"
-    - name: Upload Binary Distribution to Release
-      id: upload-release-binary
-      uses: actions/upload-release-asset@v1
-      env:
-        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        pyinstaller-params: "['-w', '-F', '--add-data=youtube_dl_gui/data:youtube_dl_gui/data', '--add-data=youtube_dl_gui/locale:youtube_dl_gui/locale', '--add-binary=/usr/lib64/gdk-pixbuf-2.0/2.10.0/loaders/libpixbufloader-svg.so:pixbuf', '--exclude-module=tests', '--runtime-hook=runtime_hooks/system_modules.py', '--strip', '--name=yt-dlg', 'youtube_dl_gui/__main__.py']"
+    - uses: actions/upload-artifact@v7
       with:
-        upload_url: ${{ needs.build_windows_exe.outputs.upload_url }}
-        asset_path: ./dist/yt-dlg
-        asset_name: yt-dlg
-        asset_content_type: application/octet-stream
-    - name: Get SHA2-256SUMS for yt-dlg
-      id: sha2_file_binary
-      run: echo "sha2_linux=$(sha256sum dist/yt-dlg | awk '{print $1}')" >> $GITHUB_OUTPUT
+        name: linux
+        path: dist/yt-dlg
+        if-no-files-found: error
+        retention-days: 7
+  publish:
+    # yt-dlg looks for the new releases: they must have all the files from the start
+    needs: [build_windows_exe, build_ubuntu_bdist]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+    - uses: actions/checkout@v7
+    - uses: actions/download-artifact@v8
+      with:
+        path: dist
+        merge-multiple: true
     - name: Make SHA2-256SUMS file
-      env:
-        SHA2_WINDOWS: ${{ needs.build_windows_exe.outputs.sha2_windows }}
-        SHA2_LINUX_BINARY: ${{ steps.sha2_file_binary.outputs.sha2_linux }}
+      working-directory: dist
       run: |
-        echo "$SHA2_WINDOWS  yt-dlg.exe" > SHA2-256SUMS
-        echo "$SHA2_LINUX_BINARY  yt-dlg" >> SHA2-256SUMS
-    - name: Upload SHA2-256SUMS to Release
-      id: upload-release-sha2
-      uses: actions/upload-release-asset@v1
+        sha256sum yt-dlg.exe yt-dlg > SHA2-256SUMS
+        cat SHA2-256SUMS
+    - name: Publish the release
+      if: startsWith(github.ref, 'refs/tags/v')
       env:
-        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      with:
-        upload_url: ${{ needs.build_windows_exe.outputs.upload_url }}
-        asset_path: ./SHA2-256SUMS
-        asset_name: SHA2-256SUMS
-        asset_content_type: text/plain
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        version=$(sed -n 's/^__version__ = "\(.*\)"$/\1/p' youtube_dl_gui/version.py)
+        if [ "$GITHUB_REF_NAME" != "v$version" ]; then
+          echo "::error::The tag is $GITHUB_REF_NAME, but the version is $version"
+          exit 1
+        fi
+        # It's a draft until all the files are uploaded
+        gh release create "$GITHUB_REF_NAME" --verify-tag --title "yt-dlg $version" --notes "" dist/yt-dlg.exe dist/yt-dlg dist/SHA2-256SUMS
   publish_pypi:
     # The project of PyPI belongs to the original project
-    if: github.repository == 'oleksis/youtube-dl-gui'
-    needs: build_ubuntu_bdist
+    if: github.repository == 'oleksis/youtube-dl-gui' && startsWith(github.ref, 'refs/tags/v')
+    needs: publish
     runs-on: ubuntu-latest
     steps:
     - uses: actions/checkout@v3

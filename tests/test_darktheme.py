@@ -211,6 +211,53 @@ window.close()
                 self.assertEqual(self.get_result("light", system), "False False True")
                 self.assertEqual(self.get_result("dark", system), "True True True")
 
+    ICONS_SCRIPT = """
+import sys
+import wx
+sys.path.insert(0, sys.argv[1])
+from youtube_dl_gui import darktheme
+app = wx.App()
+gtk, gobject, settings = darktheme._load_gtk()
+calls = []
+
+class Library:
+    gtk_get_minor_version = staticmethod(lambda: int(sys.argv[2]))
+
+    def __getattr__(self, name):
+        calls.append(name)
+        return getattr(gtk, name)
+
+darktheme._load_gtk = lambda: (Library(), gobject, settings)
+darktheme.fix_gtk_icons()
+frame = wx.Frame(None)
+wx.SpinCtrl(frame)
+frame.Show()
+wx.SafeYield()
+print("gtk_style_context_add_provider_for_screen" in calls)
+"""
+
+    def test_icons_of_the_numbers(self):
+        """The old versions of GTK use other icon, a cross in some themes."""
+        for version, is_changed in ((22, True), (24, False)):
+            with self.subTest(version=version):
+                result = subprocess.run(
+                    [
+                        sys.executable,
+                        "-c",
+                        self.ICONS_SCRIPT,
+                        str(Path(__file__).parent.parent),
+                        str(version),
+                    ],
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE,
+                    universal_newlines=True,
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stdout.strip(), str(is_changed))
+                # The CSS is valid
+                self.assertNotIn("CssProvider", result.stderr)
+                self.assertNotIn("parsing", result.stderr)
+
 
 class TestPreferences(OptionsTestCase):
     def test_theme(self):

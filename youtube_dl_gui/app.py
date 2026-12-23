@@ -15,7 +15,7 @@ from typing import Any, Callable
 
 import wx
 
-from .darktheme import apply_theme
+from .darktheme import apply_theme, fix_gtk_icons
 from .info import __appname__, __packagename__
 from .logmanager import LogManager
 from .mainframe import MainFrame
@@ -61,6 +61,7 @@ class BaseApp(wx.App):
         sys.displayhook = _displayHook
 
         apply_theme(self, opt_manager.options["theme"])
+        fix_gtk_icons()
 
         self.appName: str = __appname__
         self.locale: wx.Locale | None = None

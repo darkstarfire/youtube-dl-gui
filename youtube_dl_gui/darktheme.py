@@ -35,6 +35,9 @@ GTK_PREFER_DARK, GTK_THEME_NAME = (
     b"gtk-theme-name",
 )
 
+GTK_ICONS_CSS = b'spinbutton button { -gtk-icon-theme: "Adwaita"; }'
+GTK_PRIORITY_APPLICATION = 600
+
 
 def can_change_theme() -> bool:
     """Return True if the light and dark themes are available."""
@@ -107,6 +110,46 @@ def _apply_gtk_theme(dark: bool) -> None:
                 return
 
             gobject.g_object_set(settings, name, value, ctypes.c_void_p(None))
+
+
+def fix_gtk_icons() -> None:
+    """Use the right icons in the buttons of the numbers.
+
+    GTK 3.22, included in the Linux executable, uses there the icon to remove
+    something. It's a minus sign in the default theme, but a cross in others.
+
+    """
+    if not _is_gtk():
+        return
+
+    with contextlib.suppress(OSError, AttributeError):
+        gtk, gobject, settings = _load_gtk()
+
+        if not settings or gtk.gtk_get_minor_version() >= 24:
+            return
+
+        gtk.gtk_css_provider_new.restype = ctypes.c_void_p
+        gtk.gdk_screen_get_default.restype = ctypes.c_void_p
+        gtk.gtk_css_provider_load_from_data.argtypes = [
+            ctypes.c_void_p,
+            ctypes.c_char_p,
+            ctypes.c_ssize_t,
+            ctypes.c_void_p,
+        ]
+        gtk.gtk_style_context_add_provider_for_screen.argtypes = [
+            ctypes.c_void_p,
+            ctypes.c_void_p,
+            ctypes.c_uint,
+        ]
+        gtk.gtk_style_context_add_provider_for_screen.restype = None
+        gobject.g_object_unref.argtypes = [ctypes.c_void_p]
+
+        provider = gtk.gtk_css_provider_new()
+        gtk.gtk_css_provider_load_from_data(provider, GTK_ICONS_CSS, -1, None)
+        gtk.gtk_style_context_add_provider_for_screen(
+            gtk.gdk_screen_get_default(), provider, GTK_PRIORITY_APPLICATION
+        )
+        gobject.g_object_unref(provider)
 
 
 def _reset_gtk_theme() -> None:

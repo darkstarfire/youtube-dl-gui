@@ -9,26 +9,66 @@ of the system may need newer libraries, and then yt-dlg is closed:
   "librsvg-2.so.2: undefined symbol: pango_attr_overline_new"
 
 Both libraries look for their modules only once. Here they do it before GTK is loaded,
-in a place without modules. GTK doesn't use the SVG icons if there is no module for
-them, it has its own PNG icons.
+and they only find the SVG loader of the executable, that has the right version. The
+themes need it, most of their icons are SVG files.
 """
+from __future__ import annotations
+
 import ctypes
 import os
 import sys
 
-# Library, function that looks for the modules and environment variables to do it
-LIBRARIES = (
-    (
-        "libgio-2.0.so.0",
-        "g_vfs_get_default",
-        {"GIO_MODULE_DIR": os.devnull, "GIO_EXTRA_MODULES": None},
-    ),
-    (
-        "libgdk_pixbuf-2.0.so.0",
-        "gdk_pixbuf_get_formats",
-        {"GDK_PIXBUF_MODULE_FILE": os.devnull, "GDK_PIXBUF_MODULEDIR": None},
-    ),
-)
+# Added to the executable by the workflow of the releases
+SVG_LOADER = os.path.join("pixbuf", "libpixbufloader-svg.so")
+
+# Written by gdk-pixbuf-query-loaders, the path is only known when yt-dlg is started
+LOADERS_CACHE = """"{path}"
+"svg" 6 "gdk-pixbuf" "Scalable Vector Graphics" "LGPL"
+"image/svg+xml" "image/svg" "image/svg-xml" "image/vnd.adobe.svg+xml" "text/xml-svg" \
+"image/svg+xml-compressed" ""
+"svg" "svgz" "svg.gz" ""
+" <svg" "*    " 100
+" <!DOCTYPE svg" "*             " 100
+
+"""
+
+
+def get_loaders_cache(directory: str) -> str:
+    """Return the path of the file with the image loaders of the executable."""
+    loader = os.path.join(directory, SVG_LOADER)
+    cache = os.path.join(directory, "loaders.cache")
+
+    if not os.path.exists(loader):
+        return os.devnull
+
+    loader = loader.replace("\\", r"\\").replace('"', r"\"")
+
+    try:
+        with open(cache, "w", encoding="utf-8", errors="surrogateescape") as file:
+            file.write(LOADERS_CACHE.format(path=loader))
+    except OSError:
+        return os.devnull
+
+    return cache
+
+
+def get_libraries(directory: str) -> tuple:
+    """Return the libraries, the functions that look for modules and their variables."""
+    return (
+        (
+            "libgio-2.0.so.0",
+            "g_vfs_get_default",
+            {"GIO_MODULE_DIR": os.devnull, "GIO_EXTRA_MODULES": None},
+        ),
+        (
+            "libgdk_pixbuf-2.0.so.0",
+            "gdk_pixbuf_get_formats",
+            {
+                "GDK_PIXBUF_MODULE_FILE": get_loaders_cache(directory),
+                "GDK_PIXBUF_MODULEDIR": None,
+            },
+        ),
+    )
 
 
 def set_environment(values: dict) -> None:
@@ -41,7 +81,7 @@ def set_environment(values: dict) -> None:
 
 def skip_system_modules(directory: str) -> None:
     """Load the libraries of the directory without the modules of the system."""
-    for filename, function, values in LIBRARIES:
+    for filename, function, values in get_libraries(directory):
         try:
             library = ctypes.CDLL(os.path.join(directory, filename))
         except OSError:

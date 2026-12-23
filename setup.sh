@@ -62,6 +62,9 @@ dnf install -y SDL2-devel
 # Perl-compatible regular expression library 2
 dnf install -y pcre2 pcre2-devel
 
+# The executable has its own SVG loader, for the icons
+dnf install -y librsvg2
+
 dnf clean all
 rm -rf /var/cache/yum
 

@@ -12,6 +12,11 @@ The versions of this fork are `version.major.minor`:
 The numbers at the right of the one that changes start again from 0. The tags of the releases have a `v` before the version, e.g. `v2.0.0`.
 
 ## [Unreleased]
+### Changed
+- The releases are only published when the executables of all the systems are ready
+
+### Fixed
+- The Linux executable did not show the arrows of the lists
 
 ## [2.0.1] - 2026-12-23
 ### Changed
