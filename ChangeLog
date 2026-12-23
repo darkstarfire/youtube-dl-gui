@@ -13,6 +13,13 @@ The numbers at the right of the one that changes start again from 0. The tags of
 
 ## [Unreleased]
 
+## [2.0.1] - 2026-12-23
+### Changed
+- The Linux executable of the releases is about four times smaller, it no longer has debug symbols
+
+### Fixed
+- The Linux executable of the releases was closed when the preferences were opened, in the systems with a newer version of the SVG library
+
 ## [2.0.0] - 2026-12-23
 First version of the fork.
 
@@ -108,5 +115,6 @@ Versions of the original project, [oleksis/youtube-dl-gui](https://github.com/ol
 - Replace mainframe.CustomComboBox for mainframe.ListBoxComboPopup
 - Remove twodict Dependency
 
-[Unreleased]: https://github.com/darkstarfire/youtube-dl-gui/compare/v2.0.0...HEAD
+[Unreleased]: https://github.com/darkstarfire/youtube-dl-gui/compare/v2.0.1...HEAD
+[2.0.1]: https://github.com/darkstarfire/youtube-dl-gui/compare/v2.0.0...v2.0.1
 [2.0.0]: https://github.com/darkstarfire/youtube-dl-gui/releases/tag/v2.0.0

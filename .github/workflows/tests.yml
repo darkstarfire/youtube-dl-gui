@@ -3,11 +3,75 @@ on:
   push:
     branches:
       - master
+      - 'test/**'
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
-  tests-windows:
-    uses: asottile/workflows/.github/workflows/tox.yml@v1.5.0
-    with:
-      env: '["py38", "py39", "py310", "py311"]'
-      os: windows-latest
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v7
+    - uses: actions/setup-python@v7
+      with:
+        python-version: '3.11'
+    - name: Install Requirements
+      run: |
+        sudo apt-get update -q
+        sudo apt-get install -yq gettext
+        python -m pip install black==23.7.0 isort==5.12.0 flake8==6.0.0 mypy==1.4.1
+    - name: black
+      run: black --check .
+    - name: isort
+      run: isort --check youtube_dl_gui
+    - name: flake8
+      run: flake8
+    - name: mypy
+      run: mypy -p youtube_dl_gui
+    - name: Translations
+      run: |
+        for file in youtube_dl_gui/locale/*/LC_MESSAGES/*.po; do
+          msgfmt -c -o /dev/null "$file"
+        done
+
+  windows:
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ['3.8', '3.9', '3.10', '3.11', '3.14']
+    steps:
+    - uses: actions/checkout@v7
+    - uses: actions/setup-python@v7
+      with:
+        python-version: ${{ matrix.python-version }}
+    - name: Install Requirements
+      run: python -m pip install setuptools wheel polib pytest -r requirements/requirements.in
+    - name: Build Translations
+      run: python setup.py build_trans
+    - name: Tests
+      run: python -m pytest tests
+
+  linux:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # The first and the last ones with a wheel of wxPython for Linux in PyPI
+        python-version: ['3.11', '3.14']
+    steps:
+    - uses: actions/checkout@v7
+    - uses: actions/setup-python@v7
+      with:
+        python-version: ${{ matrix.python-version }}
+    - name: Install Requirements
+      run: |
+        sudo apt-get update -q
+        sudo apt-get install -yq xvfb libgtk-3-0t64 libsdl2-2.0-0 libnotify4 librsvg2-common
+        python -m pip install --only-binary wxpython setuptools wheel polib pytest -r requirements/requirements.in
+    - name: Build Translations
+      run: python setup.py build_trans
+    - name: Tests
+      run: xvfb-run -a python -m pytest tests
