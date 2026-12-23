@@ -346,7 +346,7 @@ if __name__ == "__main__":
         install_requires=[
             "pypubsub>=4.0.3",
             "numpy",
-            "wxPython<=4.2.1,>=4.2.0",
+            "wxPython>=4.2.0",
         ],
         extras_require={
             "binaries": ["polib>=1.1.0", "pyinstaller<=5.12.0,>=3.6"],
