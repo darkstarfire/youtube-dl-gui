@@ -490,9 +490,11 @@ class TestHotTheme(OptionsTestCase):
         self.assertEqual(window._notice, "error")
 
     def test_unavailable(self):
-        with mock.patch.object(mainframe, "can_change_theme", return_value=False):
-            self.assertFalse(self.create().footer.theme.IsEnabled())
-        self.assertTrue(self.create().footer.theme.IsEnabled())
+        for available in (True, False):
+            with self.subTest(available=available), mock.patch.object(
+                mainframe, "can_change_theme", return_value=available
+            ):
+                self.assertIs(self.create().footer.theme.IsEnabled(), available)
 
     def open_preferences(self, window, theme=None) -> int:
         """Accept the dialog with the theme. Return the theme that it was showing."""
