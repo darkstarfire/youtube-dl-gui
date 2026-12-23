@@ -441,28 +441,44 @@ class TestHotTheme(OptionsTestCase):
             ]
             return (max(values) + 0.05) / (min(values) + 0.05)
 
-        window = self.create()
-        window.controller.add(["a", "b"])
-        row, other = window.queue_panel.rows.values()
-        window.queue_panel.select([row.item.object_id])
+        # The colours of the desktop where the tests run are not used
+        native_colours = {
+            wx.SYS_COLOUR_LISTBOX: ("#ffffff", "#2d2d2d"),
+            wx.SYS_COLOUR_LISTBOXTEXT: ("#000000", "#ffffff"),
+            wx.SYS_COLOUR_HIGHLIGHT: ("#3584e4", "#15539e"),
+        }
+        get_colour = wx.SystemSettings.GetColour
 
-        with mock.patch.object(darktheme, "IS_WINDOWS", True), mock.patch.object(
-            mainframe, "apply_theme", lambda *_args: None
-        ):
-            for theme in ("dark", "light", "dark"):
-                window.set_theme(theme)
-                self.assertNotEqual(
-                    row.GetBackgroundColour(), other.GetBackgroundColour()
-                )
-                is_dark = sum(other.GetBackgroundColour().Get()[:3]) < 384
-                self.assertEqual(is_dark, theme == "dark")
-                for text in (row.title, row.detail, other.title, other.status):
-                    self.assertGreater(
-                        get_contrast(
-                            text.GetForegroundColour(), text.GetBackgroundColour()
-                        ),
-                        4.5,
-                    )
+        def get_native_colour(index):
+            if index in native_colours:
+                return wx.Colour(native_colours[index][self.native_dark])
+            return get_colour(index)
+
+        for native_dark in (False, True):
+            with mock.patch.object(darktheme, "IS_WINDOWS", True), mock.patch.object(
+                mainframe, "apply_theme", lambda *_args: None
+            ), mock.patch.object(wx.SystemSettings, "GetColour", get_native_colour):
+                window = self.create(dark=native_dark)
+                window.controller.add(["a", "b"])
+                row, other = window.queue_panel.rows.values()
+                window.queue_panel.select([row.item.object_id])
+
+                for theme in ("dark", "light", "dark"):
+                    with self.subTest(native_dark=native_dark, theme=theme):
+                        window.set_theme(theme)
+                        self.assertNotEqual(
+                            row.GetBackgroundColour(), other.GetBackgroundColour()
+                        )
+                        is_dark = sum(other.GetBackgroundColour().Get()[:3]) < 384
+                        self.assertEqual(is_dark, theme == "dark")
+                        for text in (row.title, row.detail, other.title, other.status):
+                            self.assertGreater(
+                                get_contrast(
+                                    text.GetForegroundColour(),
+                                    text.GetBackgroundColour(),
+                                ),
+                                4.5,
+                            )
 
     def test_settings_cannot_be_saved(self):
         window = self.create()
