@@ -12,6 +12,8 @@ The versions of this fork are `version.major.minor`:
 The numbers at the right of the one that changes start again from 0. The tags of the releases have a `v` before the version, e.g. `v2.0.0`.
 
 ## [Unreleased]
+
+## [2.1.0] - 2026-12-25
 ### Added
 - The preferences show the JavaScript runtime that yt-dlp uses for YouTube, and Deno can be installed from there or from the settings menu
 - Offer to install Deno when there is no JavaScript runtime for yt-dlp, until the notice is ignored
@@ -129,6 +131,7 @@ Versions of the original project, [oleksis/youtube-dl-gui](https://github.com/ol
 - Replace mainframe.CustomComboBox for mainframe.ListBoxComboPopup
 - Remove twodict Dependency
 
-[Unreleased]: https://github.com/darkstarfire/youtube-dl-gui/compare/v2.0.1...HEAD
+[Unreleased]: https://github.com/darkstarfire/youtube-dl-gui/compare/v2.1.0...HEAD
+[2.1.0]: https://github.com/darkstarfire/youtube-dl-gui/compare/v2.0.1...v2.1.0
 [2.0.1]: https://github.com/darkstarfire/youtube-dl-gui/compare/v2.0.0...v2.0.1
 [2.0.0]: https://github.com/darkstarfire/youtube-dl-gui/releases/tag/v2.0.0

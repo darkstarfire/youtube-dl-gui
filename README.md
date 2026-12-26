@@ -90,7 +90,7 @@ sudo apt install make
 ```
 
 * Download & extract the source
-* Change directory into *youtube-dl-gui-2.0.1*
+* Change directory into *youtube-dl-gui-2.1.0*
 * Create virtual environment
 ```bash
 make clean-requirements
