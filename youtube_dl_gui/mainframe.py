@@ -34,6 +34,7 @@ from .events import (
 )
 from .ffmpegmanager import FFMPEG_BIN, FFmpegLocation, get_install_size
 from .info import __appname__
+from .jsruntime import has_js_runtime_option, is_deno_useful
 from .labels import get_summary, get_title, translate
 from .logmanager import LogManager
 from .models import DownloadItem, DownloadState, PreviewState
@@ -46,6 +47,7 @@ from .utils import (
     IS_WINDOWS,
     THEME_DARK,
     THEME_LIGHT,
+    YTDLP_BIN,
     build_command,
     get_icon_file,
     get_time,
@@ -57,6 +59,7 @@ from .widgets import ClipDialog, LogGUI, MessageDialog, ShutdownDialog
 _: Callable[[str], str] = wx.GetTranslation
 
 FFMPEG_HELP_URL = "https://ffmpeg.org/about.html"
+JS_RUNTIME_HELP_URL = "https://github.com/yt-dlp/yt-dlp/wiki/EJS"
 
 
 class MainFrame(wx.Frame):
@@ -615,6 +618,8 @@ class MainFrame(wx.Frame):
 
     def _show_settings_menu(self) -> None:
         can_update = not (self.controller.is_running or self.controller.is_updating)
+        requirements = self.controller.requirements
+        runtime = requirements.js_runtime if requirements else None
         menu = wx.Menu()
         self._append(menu, _("Preferences") + "...", self.show_preferences)
         menu.AppendSeparator()
@@ -626,6 +631,12 @@ class MainFrame(wx.Frame):
         )
         self._append(
             menu, _("Install or update FFmpeg"), self.install_ffmpeg, can_update
+        )
+        self._append(
+            menu,
+            _("Install or update Deno"),
+            self.install_deno,
+            can_update and is_deno_useful(runtime),
         )
         if self._release is not None and self._release.can_install:
             self._append(
@@ -688,6 +699,10 @@ class MainFrame(wx.Frame):
 
         return False
 
+    def install_deno(self) -> bool:
+        """Download Deno. Returns True if the installation has started."""
+        return self._start_update(self.controller.install_deno)
+
     def _start_update(self, start: Callable[[], bool]) -> bool:
         if start():
             self._dismiss_notice()
@@ -742,6 +757,7 @@ class MainFrame(wx.Frame):
             retries: dict[Component, Callable[[], Any]] = {
                 Component.BACKEND: lambda: self.update_backend(backend),
                 Component.FFMPEG: self.install_ffmpeg,
+                Component.DENO: self.install_deno,
                 Component.APP: self._update_app,
             }
             self._show_error(
@@ -770,7 +786,11 @@ class MainFrame(wx.Frame):
         self._update_actions()
 
     def _get_component_name(self, component: Component) -> str:
-        names = {Component.FFMPEG: "FFmpeg", Component.APP: __appname__}
+        names = {
+            Component.FFMPEG: "FFmpeg",
+            Component.DENO: "Deno",
+            Component.APP: __appname__,
+        }
         return names.get(component) or self.opt_manager.options["cli_backend"]
 
     def _on_queue_finished(self, event: QueueFinished) -> None:
@@ -853,10 +873,54 @@ class MainFrame(wx.Frame):
                 (_("Ignore"), self._close_notice),
             )
         else:
-            if self._notice in ("backend", "ffmpeg"):
+            if self._notice in ("backend", "ffmpeg", "js_runtime"):
                 self._dismiss_notice()
 
-            self._show_release()
+            self._show_optional_notices()
+
+    def _show_optional_notices(self) -> None:
+        """Show the next notice, if there is not another one."""
+        self._show_js_runtime()
+        self._show_release()
+
+    def _show_js_runtime(self) -> None:
+        """Offer Deno if yt-dlp has no runtime, until the user ignores it."""
+        options = self.opt_manager.options
+        requirements = self.controller.requirements
+
+        if (
+            self._notice
+            or requirements is None
+            or not requirements.has_backend
+            or requirements.js_runtime is not None
+            or not options["js_runtime_notice"]
+            or options["cli_backend"] != YTDLP_BIN
+            or has_js_runtime_option(options["cmd_args"].split())
+        ):
+            return
+
+        buttons: list[tuple[str, Callable[[], Any]]] = [
+            (
+                _("Learn more"),
+                lambda: wx.LaunchDefaultBrowser(JS_RUNTIME_HELP_URL),
+            ),
+            (_("Ignore"), self._ignore_js_runtime),
+        ]
+
+        if is_deno_useful(None):
+            buttons.insert(0, (_("Install Deno"), self.install_deno))
+
+        self._show_notice(
+            "js_runtime",
+            _("No JavaScript runtime: YouTube may fail"),
+            wx.ICON_WARNING,
+            *buttons,
+        )
+
+    def _ignore_js_runtime(self) -> None:
+        """Don't show it again, the preferences still have the information."""
+        self.opt_manager.options["js_runtime_notice"] = False
+        self._close_notice()
 
     def _show_release(self) -> None:
         """Notify the new version, the other notices are more important."""
@@ -946,7 +1010,7 @@ class MainFrame(wx.Frame):
     def _close_notice(self) -> None:
         """Close the notice, there can be another one waiting."""
         self._dismiss_notice()
-        self._show_release()
+        self._show_optional_notices()
 
     def _on_notice_button(self, event: wx.CommandEvent) -> None:
         handler = self._notice_handlers.get(event.GetId())
@@ -977,6 +1041,7 @@ class MainFrame(wx.Frame):
             can_update=not (controller.is_running or controller.is_updating),
             update_backend=self.update_backend,
             install_ffmpeg=self.install_ffmpeg,
+            install_deno=self.install_deno,
         ) as dialog:
             self._preferences = dialog
 

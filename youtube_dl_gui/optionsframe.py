@@ -22,6 +22,7 @@ from .ffmpegmanager import FFMPEG_BIN, FFmpegLocation, get_install_size
 from .flagart import catalog
 from .formats import AUDIO_FORMATS, OUTPUT_FORMATS
 from .icons import get_spacer
+from .jsruntime import RUNTIMES, JsRuntime, has_js_runtime_option, is_deno_useful
 from .labels import get_preset_labels, get_theme_labels, translate
 from .panels import EXTRA, LARGE, MEDIUM, SMALL, show_menu_below
 from .parsers import preview_filename
@@ -537,10 +538,27 @@ class AdvancedPage(Page):
         self.add_row(
             _("Simultaneous downloads"), self.create_spin("workers_number", 1, 20)
         )
-        self.add_row(_("Extra arguments"), self.create_text("cmd_args"))
+        self.cmd_args = self.create_text("cmd_args")
+        self.cmd_args.Bind(wx.EVT_TEXT, lambda _event: self.refresh())
+        self.add_row(_("Extra arguments"), self.cmd_args)
         self.add_check("ignore_errors", _("Ignore errors"))
         self.add_check("ignore_config", _("Ignore CLI Backend config"))
         self.add_check("native_hls", _("Prefer native HLS"))
+
+        self.add_section(_("JavaScript runtime"))
+        self.add_note(_("yt-dlp needs it for some formats of YouTube"))
+        self.js_note = self.add_note("", can_be_long=True)
+        self.js_note.SetToolTip(
+            ", ".join(
+                f"{runtime.name} >= {'.'.join(map(str, runtime.minimum))}"
+                for runtime in RUNTIMES
+            )
+        )
+        self.deno_button = self.create_button(
+            _("Install or update Deno"), dialog.start_deno_installation
+        )
+        self.add_buttons(self.deno_button)
+        self.requirements = dialog.requirements
 
         self.add_section(_("Logging"))
         self.add_check("enable_log", _("Enable log") + f" ({_('after a restart')})")
@@ -555,7 +573,33 @@ class AdvancedPage(Page):
             )
 
     def refresh(self) -> None:
-        self.backend_note.Show(self.backend.GetStringSelection() == YOUTUBEDL_BIN)
+        is_youtube_dl = self.backend.GetStringSelection() == YOUTUBEDL_BIN
+        self.backend_note.Show(is_youtube_dl)
+
+        if is_youtube_dl:
+            text = _("youtube-dl does not use it")
+        elif has_js_runtime_option(self.cmd_args.GetValue().split()):
+            text = _("Selected in the extra arguments")
+        elif self.requirements is None:
+            text = ""  # They are being checked
+        else:
+            text = _("In use: {0}").format(
+                self._get_runtime_label(self.requirements.js_runtime)
+            )
+
+        self.js_note.SetLabel(wx.Control.EscapeMnemonics(text))
+
+    @staticmethod
+    def _get_runtime_label(runtime: JsRuntime | None) -> str:
+        if runtime is None:
+            return _("not found")
+
+        return f"{runtime.name} {runtime.version} ({runtime.path})"
+
+    def set_requirements(self, requirements: RequirementsChecked) -> None:
+        """Show the runtime that yt-dlp is using."""
+        self.requirements = requirements
+        self.refresh()
 
 
 class CategoryList(dv.DataViewListCtrl):
@@ -599,6 +643,8 @@ class PreferencesDialog(wx.Dialog):
         install_ffmpeg: Called with this dialog, returns True if the installation has
             started. The user can reject it.
 
+        install_deno: Returns True if the installation has started.
+
     """
 
     MIN_SIZE = (600, 420)
@@ -612,6 +658,7 @@ class PreferencesDialog(wx.Dialog):
         can_update: bool = True,
         update_backend: Callable[[str], bool] | None = None,
         install_ffmpeg: Callable[[wx.Window], bool] | None = None,
+        install_deno: Callable[[], bool] | None = None,
     ):
         super().__init__(
             parent,
@@ -625,6 +672,8 @@ class PreferencesDialog(wx.Dialog):
         self.can_update = can_update
         self._update_backend = update_backend
         self._install_ffmpeg = install_ffmpeg
+        self._install_deno = install_deno
+        self._is_updating = False
 
         self.book = wx.Simplebook(self)
         self.pages: list[Page] = []
@@ -744,18 +793,28 @@ class PreferencesDialog(wx.Dialog):
             self._set_updating(True)
             self._set_status(_("Downloading {0}...").format("FFmpeg"))
 
+    def start_deno_installation(self) -> None:
+        """Install Deno without closing the dialog or changing the options."""
+        if self._install_deno is not None and self._install_deno():
+            self._set_updating(True)
+            self._set_status(_("Downloading {0}...").format("Deno"))
+
     def on_backend_event(self, event: Event) -> None:
         """Show the progress and the result of the updates."""
         if isinstance(event, UpdateFinished):
             self._set_updating(False)
         elif isinstance(event, RequirementsChecked):
             self.formats_page.set_ffmpeg(event.ffmpeg)
+            self.advanced_page.set_requirements(event)
+            self._set_updating(self._is_updating)
         elif (
             isinstance(event, (UpdateProgress, UpdateSucceeded, UpdateFailed))
             and event.component is not Component.APP
         ):
             # Only the CLI Backend has a name
-            name = getattr(event, "name", "") or "FFmpeg"
+            name = getattr(event, "name", "") or (
+                "Deno" if event.component is Component.DENO else "FFmpeg"
+            )
 
             if isinstance(event, UpdateProgress):
                 text = _("Downloading {0}: {1}%").format(name, event.percent)
@@ -770,11 +829,14 @@ class PreferencesDialog(wx.Dialog):
 
     def _set_updating(self, is_updating: bool) -> None:
         """Only one update at the same time is possible."""
+        self._is_updating = is_updating
         can_update = self.can_update and not is_updating
         update_button = self.advanced_page.update_button
         install_button = self.formats_page.install_button
+        deno_button = self.advanced_page.deno_button
+        buttons = (update_button, install_button, deno_button)
 
-        if is_updating and (update_button.HasFocus() or install_button.HasFocus()):
+        if is_updating and any(button.HasFocus() for button in buttons):
             # A disabled button loses the focus, and then Escape doesn't work
             self.categories.SetFocus()
 
@@ -782,6 +844,9 @@ class PreferencesDialog(wx.Dialog):
             can_update and not self.opt_manager.options["disable_update"]
         )
         install_button.Enable(can_update and get_install_size() is not None)
+        requirements = self.advanced_page.requirements
+        runtime = requirements.js_runtime if requirements else None
+        deno_button.Enable(can_update and is_deno_useful(runtime))
 
     def _set_status(self, text: str) -> None:
         self.status.SetLabel(wx.Control.EscapeMnemonics(text))

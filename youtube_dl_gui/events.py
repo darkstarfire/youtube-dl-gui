@@ -11,6 +11,7 @@ from enum import Enum
 from typing import Callable
 
 from .ffmpegmanager import FFmpegLocation
+from .jsruntime import JsRuntime
 from .models import Preview, StagedUpdate
 
 
@@ -19,6 +20,7 @@ class Component(Enum):
 
     BACKEND = "backend"
     FFMPEG = "ffmpeg"
+    DENO = "deno"
     APP = "app"
 
 
@@ -131,10 +133,13 @@ class RequirementsChecked(Event):
 
         ffmpeg: The FFmpeg that will be used or None if it's missing.
 
+        js_runtime: The JavaScript runtime for yt-dlp or None if it's missing.
+
     """
 
     has_backend: bool
     ffmpeg: FFmpegLocation | None
+    js_runtime: JsRuntime | None = None
 
 
 @dataclass(frozen=True)

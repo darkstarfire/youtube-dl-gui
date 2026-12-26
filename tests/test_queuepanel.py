@@ -15,7 +15,7 @@ import wx
 PATH = Path(__file__).parent
 sys.path.insert(0, str(PATH.parent))
 
-from tests.test_mainframe import FFMPEG, OptionsTestCase
+from tests.test_mainframe import FFMPEG, NODE, OptionsTestCase
 from tests.test_preview import create_png
 
 from youtube_dl_gui import mainframe, panels, queuepanel
@@ -49,7 +49,7 @@ class ListTestCase(OptionsTestCase):
         self.controller = self.window.controller
         self.add_panel = self.window.add_panel
         self.panel = self.window.queue_panel
-        self.emit(RequirementsChecked(True, FFMPEG))
+        self.emit(RequirementsChecked(True, FFMPEG, NODE))
         self.mock_timer.reset_mock()
 
     def emit(self, *events):
@@ -588,7 +588,7 @@ class TestWholeFlow(OptionsTestCase):
         """The click does not wait, and every video is only loaded once."""
         window = self.create()
         controller = window.controller
-        controller.emit(RequirementsChecked(True, FFMPEG))
+        controller.emit(RequirementsChecked(True, FFMPEG, NODE))
         controller.flush()
         threads = []
         popen = subprocess.Popen
@@ -631,7 +631,7 @@ class TestWholeFlow(OptionsTestCase):
         log = self.log
         controller: QueueController = window.controller
         window.add_panel.add_text("https://a/1 https://a/bad\nhttps://a/2")
-        controller.emit(RequirementsChecked(True, FFMPEG))
+        controller.emit(RequirementsChecked(True, FFMPEG, NODE))
         items = controller.downloads.get_items()
         done = (PreviewState.LOADED, PreviewState.UNAVAILABLE)
         self.wait(lambda: all(i.preview_state in done for i in items))

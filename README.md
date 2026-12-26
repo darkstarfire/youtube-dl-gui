@@ -33,6 +33,10 @@ It also has new presets, categories in the preferences, FFmpeg installation and 
   * yt-dlg looks for `ffmpeg` and `ffprobe` in the location selected in Preferences -> Formats, the system `PATH` and its own data directory, in that order
   * If they are missing yt-dlg asks before downloading a static build from [yt-dlp/FFmpeg-Builds](https://github.com/yt-dlp/FFmpeg-Builds) (Windows x86/x64/arm64, Linux x64/arm64) or [Martin Riedl's build server](https://ffmpeg.martin-riedl.de) (macOS Intel/Apple Silicon)
   * It is not updated with the CLI Backend. Use `Install or update FFmpeg` in the settings menu
+* A JavaScript runtime (optional, yt-dlp needs it for some formats of YouTube): [Deno](https://deno.com) 2.3, Node 22, QuickJS 2023-12-9 or Bun 1.2.11, or newer versions
+  * yt-dlg looks for them in that order in the system `PATH`, and also for Deno in its own data directory
+  * If they are missing yt-dlg offers to install Deno. It can also be done later with `Install or update Deno` in the settings menu or in Preferences -> Advanced
+  * `--js-runtimes` and `--no-js-runtimes` in the extra arguments have priority
 
 ### Requirement for build Binaries/Executables
 * [polib](https://pypi.org/project/polib)

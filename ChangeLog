@@ -12,11 +12,16 @@ The versions of this fork are `version.major.minor`:
 The numbers at the right of the one that changes start again from 0. The tags of the releases have a `v` before the version, e.g. `v2.0.0`.
 
 ## [Unreleased]
+### Added
+- The preferences show the JavaScript runtime that yt-dlp uses for YouTube, and Deno can be installed from there or from the settings menu
+- Offer to install Deno when there is no JavaScript runtime for yt-dlp, until the notice is ignored
+
 ### Changed
 - The releases are only published when the executables of all the systems are ready
 
 ### Fixed
 - The Linux executable did not show the arrows of the lists
+- The JavaScript runtimes that are too old for yt-dlp are skipped, e.g. Node 18 when there is also a valid Bun
 - yt-dlg did not start on Wayland without XWayland. X11 is still the default if it's available
 - The windows of the Linux executable did not have title bar and borders with the native backend of Wayland (KDE Plasma, labwc...)
 

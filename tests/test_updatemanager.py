@@ -39,6 +39,12 @@ class TestUpdateThread(TempDirTestCase):
         patcher = mock.patch.object(updatemanager, "find_ffmpeg")
         self.mock_find = patcher.start()
         self.addCleanup(patcher.stop)
+        patcher = mock.patch.object(updatemanager, "install_deno")
+        self.mock_deno = patcher.start()
+        self.addCleanup(patcher.stop)
+        patcher = mock.patch.object(updatemanager, "find_js_runtime")
+        self.mock_runtime = patcher.start()
+        self.addCleanup(patcher.stop)
 
     def urlopen(self, request, timeout):
         url = request.full_url
@@ -207,10 +213,31 @@ class TestUpdateThread(TempDirTestCase):
         self.assertEqual(message, "No SHA256")
         self.assertEqual((message.text, message.values), ("No {0}", ("SHA256",)))
 
+    def test_install_deno(self):
+        self.backend.write_bytes(b"old")
+        self.publish()
+        self.update(update_backend=False, install_deno=True)
+        self.mock_deno.side_effect = binaries.ChecksumError("bad")
+        self.update(update_backend=False, install_deno=True)
+        self.assertEqual(
+            self.get_signals(),
+            [
+                "UpdateStarted deno",
+                "UpdateSucceeded deno",
+                "UpdateFinished",
+                "UpdateStarted deno",
+                "UpdateFailed deno",
+                "UpdateFinished",
+            ],
+        )
+        self.mock_install.assert_not_called()
+        self.assertEqual(self.backend.read_bytes(), b"old")
+
     def test_check_requirements(self):
         self.mock_find.return_value = None
         result = updatemanager.check_requirements(self.options)
         self.assertEqual((result.has_backend, result.ffmpeg), (False, None))
+        self.assertIs(result.js_runtime, self.mock_runtime.return_value)
 
         self.backend.write_bytes(b"backend")
         self.assertTrue(updatemanager.check_requirements(self.options).has_backend)

@@ -192,6 +192,15 @@ class TestLongTexts(OptionsTestCase):
         window.Layout()
         self.assertEqual(self.get_cut_controls(window), [])
 
+    def test_js_runtime_notice(self):
+        window = mainframe.MainFrame(self.opt_manager)
+        window.controller.requirements = RequirementsChecked(True, None)
+        window._show_js_runtime()
+        window.SetSize(window.GetMinSize())
+        window.Layout()
+        self.assertTrue(window.info_bar.IsShown())
+        self.assertEqual(self.get_cut_controls(window), [])
+
     def test_release_notice(self):
         for can_install in (True, False):
             window = mainframe.MainFrame(self.opt_manager)

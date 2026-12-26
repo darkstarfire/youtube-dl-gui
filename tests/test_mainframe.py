@@ -27,6 +27,7 @@ from youtube_dl_gui.events import (
     UpdateSucceeded,
 )
 from youtube_dl_gui.ffmpegmanager import FFmpegLocation
+from youtube_dl_gui.jsruntime import JsRuntime
 from youtube_dl_gui.icons import CIRCLE_ICONS, get_status_icon_name
 from youtube_dl_gui.labels import get_eta, get_speed, get_status, get_title
 from youtube_dl_gui.models import (
@@ -42,6 +43,7 @@ from youtube_dl_gui.utils import YOUTUBEDL_BIN, YTDLP_BIN, Message
 from youtube_dl_gui.version import __version__
 
 FFMPEG = FFmpegLocation(Path("ffmpeg"), FFmpegLocation.SYSTEM)
+NODE = JsRuntime("node", Path("node"), "22.1.0", in_path=True)
 
 
 class OptionsTestCase(WidgetTestCase):
@@ -108,8 +110,8 @@ class TestMainFrame(OptionsTestCase):
         self.controller = self.window.controller
         self.set_requirements(True, FFMPEG)
 
-    def set_requirements(self, has_backend, ffmpeg):
-        self.controller.emit(RequirementsChecked(has_backend, ffmpeg))
+    def set_requirements(self, has_backend, ffmpeg, js_runtime=NODE):
+        self.controller.emit(RequirementsChecked(has_backend, ffmpeg, js_runtime))
         self.controller.flush()
 
     def add(self, *urls):
@@ -247,6 +249,56 @@ class TestMainFrame(OptionsTestCase):
         self.assertEqual(self.window._notice, "ffmpeg")
         self.assertTrue(self.window.add_panel.download_button.IsEnabled())
 
+    def test_missing_js_runtime(self):
+        self.set_requirements(False, None, None)
+        self.assertEqual(self.window._notice, "backend")
+        self.set_requirements(True, None, None)
+        self.assertEqual(self.window._notice, "ffmpeg")
+        # Only one notice at the same time
+        self.window._close_notice()
+        self.assertEqual(self.window._notice, "js_runtime")
+
+        # It was installed
+        self.set_requirements(True, FFMPEG)
+        self.assertEqual(self.window._notice, "")
+        self.set_requirements(True, FFMPEG, None)
+        self.assertEqual(self.window._notice, "js_runtime")
+
+        # Ignored forever
+        self.window._ignore_js_runtime()
+        self.assertEqual(self.window._notice, "")
+        self.set_requirements(True, FFMPEG, None)
+        self.assertEqual(self.window._notice, "")
+        self.assertFalse(self.options["js_runtime_notice"])
+
+    def test_js_runtime_is_not_needed(self):
+        for name, value in (
+            ("cli_backend", YOUTUBEDL_BIN),
+            ("cmd_args", "--js-runtimes bun"),
+            ("cmd_args", "--no-js-runtimes"),
+        ):
+            with self.subTest(value=value), mock.patch.dict(
+                self.options, {name: value}
+            ):
+                self.set_requirements(True, FFMPEG, None)
+                self.assertEqual(self.window._notice, "")
+
+    def test_install_deno_from_the_notice(self):
+        for can_install in (True, False):
+            with self.subTest(can_install=can_install), mock.patch(
+                "youtube_dl_gui.jsruntime.can_install_deno", return_value=can_install
+            ), mock.patch.object(self.window, "_show_notice") as show:
+                self.set_requirements(True, FFMPEG, None)
+                buttons = dict(show.call_args[0][3:])
+                self.assertEqual("Install Deno" in buttons, can_install)
+
+                if can_install:
+                    with mock.patch.object(
+                        self.controller, "install_deno", return_value=True
+                    ) as install:
+                        buttons["Install Deno"]()
+                    install.assert_called_once_with()
+
     def test_ffmpeg_confirmation(self):
         self.set_requirements(True, None)
 
@@ -307,6 +359,32 @@ class TestMainFrame(OptionsTestCase):
             self.window._show_settings_menu()
         labels = [i.GetItemLabel() for i in popup.call_args[0][0].GetMenuItems()]
         self.assertNotIn("Update yt-dlg", labels)
+
+    def test_deno_in_the_settings_menu(self):
+        """It's below FFmpeg, and disabled if the system already has Deno."""
+        managed = JsRuntime("deno", Path("deno"), "2.9.10", is_managed=True)
+        system = JsRuntime("deno", Path("deno"), "2.9.10", in_path=True)
+
+        for runtime, enabled in (
+            (None, True),
+            (NODE, True),
+            (managed, True),
+            (system, False),
+        ):
+            with self.subTest(runtime=runtime), mock.patch.object(
+                self.window, "_popup"
+            ) as popup, mock.patch(
+                "youtube_dl_gui.jsruntime.can_install_deno", return_value=True
+            ):
+                self.controller.requirements = RequirementsChecked(
+                    True, FFMPEG, runtime
+                )
+                self.window._show_settings_menu()
+                items = list(popup.call_args[0][0].GetMenuItems())
+                labels = [item.GetItemLabel() for item in items]
+                index = labels.index("Install or update Deno")
+                self.assertEqual(labels[index - 1], "Install or update FFmpeg")
+                self.assertEqual(items[index].IsEnabled(), enabled)
 
     def test_release_waits_for_other_notices(self):
         self.set_requirements(True, None)
@@ -664,6 +742,64 @@ class TestPreferences(OptionsTestCase):
         self.assertIs(confirm.call_args[0][2], dialog)
         self.assertEqual(dialog.status.GetLabel(), "")
         self.assertTrue(dialog.advanced_page.update_button.IsEnabled())
+
+    def test_js_runtime(self):
+        """The text depends on the program and on the extra arguments."""
+        dialog = self.create()
+        page = dialog.advanced_page
+        # Still unknown
+        self.assertEqual(page.js_note.GetLabel(), "")
+
+        dialog.on_backend_event(RequirementsChecked(True, FFMPEG))
+        self.assertEqual(page.js_note.GetLabel(), "In use: not found")
+
+        runtime = JsRuntime("node", Path("node"), "22.1.0", in_path=True)
+        dialog.on_backend_event(RequirementsChecked(True, FFMPEG, runtime))
+        self.assertEqual(page.js_note.GetLabel(), "In use: node 22.1.0 (node)")
+
+        page.cmd_args.SetValue("--js-runtimes bun")
+        self.assertIn("extra arguments", page.js_note.GetLabel())
+        page.backend.SetStringSelection(YOUTUBEDL_BIN)
+        page.refresh()
+        self.assertIn("youtube-dl", page.js_note.GetLabel())
+
+    def test_deno_installation(self):
+        window = mainframe.MainFrame(self.opt_manager)
+        with mock.patch.object(
+            window.controller, "install_deno", return_value=True
+        ) as install, mock.patch(
+            "youtube_dl_gui.jsruntime.can_install_deno", return_value=True
+        ):
+            dialog = self.create(
+                requirements=RequirementsChecked(True, FFMPEG),
+                install_deno=window.install_deno,
+            )
+            button = dialog.advanced_page.deno_button
+            self.assertTrue(button.IsEnabled())
+            dialog.start_deno_installation()
+            install.assert_called_once_with()
+            self.assertFalse(button.IsEnabled())
+
+            for event, text in (
+                (UpdateProgress(Component.DENO, 40), "Downloading Deno: 40%"),
+                (UpdateFailed(Component.DENO, "bad"), "Failed to install Deno: bad"),
+                (UpdateSucceeded(Component.DENO), "Deno was installed"),
+            ):
+                window._on_backend_event(event)
+                dialog.on_backend_event(event)
+                self.assertEqual(dialog.status.GetLabel(), text)
+
+            deno = JsRuntime("deno", Path("deno"), "2.9.10", is_managed=True)
+            dialog.on_backend_event(RequirementsChecked(True, FFMPEG, deno))
+            # The installation has not finished
+            self.assertFalse(button.IsEnabled())
+            dialog.on_backend_event(UpdateFinished())
+            self.assertTrue(button.IsEnabled())
+
+            # The one of the system has priority
+            deno = JsRuntime("deno", Path("deno"), "2.9.10", in_path=True)
+            dialog.on_backend_event(RequirementsChecked(True, FFMPEG, deno))
+            self.assertFalse(button.IsEnabled())
 
     def test_disabled_updates(self):
         """The end of an installation must not enable the other button."""

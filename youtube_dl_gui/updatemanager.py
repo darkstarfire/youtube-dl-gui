@@ -1,4 +1,4 @@
-"""yt-dlg module to update youtube-dl binary and install FFmpeg.
+"""yt-dlg module to update youtube-dl binary and install FFmpeg and Deno.
 
 This module does not depend on wx, the threads emit the events of the events module.
 
@@ -35,6 +35,7 @@ from .events import (
     ignore_event,
 )
 from .ffmpegmanager import find_ffmpeg, install_ffmpeg
+from .jsruntime import find_js_runtime, install_deno
 from .utils import YOUTUBEDL_BIN, YTDLP_BIN, check_path, get_backend_path
 
 if TYPE_CHECKING:
@@ -91,6 +92,8 @@ class UpdateThread(Thread):
         reinstall_ffmpeg (bool): If True download FFmpeg even if there
             is a working one.
 
+        install_deno (bool): If True download the latest Deno.
+
         cli_backend (str): CLI Backend to update, the selected one by default.
 
     """
@@ -111,6 +114,7 @@ class UpdateThread(Thread):
         update_backend: bool = True,
         install_ffmpeg: bool = False,
         reinstall_ffmpeg: bool = False,
+        install_deno: bool = False,
         cli_backend: str = "",
     ):
         super().__init__()
@@ -124,6 +128,7 @@ class UpdateThread(Thread):
         self.update_backend: bool = update_backend
         self.install_ffmpeg: bool = install_ffmpeg
         self.reinstall_ffmpeg: bool = reinstall_ffmpeg
+        self.install_deno: bool = install_deno
         self._cancelled = threading.Event()
 
         if self.cli_backend == YTDLP_BIN:
@@ -166,6 +171,14 @@ class UpdateThread(Thread):
         )
         self._emit(UpdateSucceeded(Component.FFMPEG))
 
+    def _install_deno(self) -> None:
+        self._emit(UpdateStarted(Component.DENO))
+        install_deno(
+            progress=report_progress(self._emit, Component.DENO),
+            cancelled=self._cancelled.is_set,
+        )
+        self._emit(UpdateSucceeded(Component.DENO))
+
     def _is_ffmpeg_missing(self) -> bool:
         return find_ffmpeg(self.opt_manager.options.get("ffmpeg_path", "")) is None
 
@@ -197,6 +210,12 @@ class UpdateThread(Thread):
             except errors as error:
                 self._emit(UpdateFailed(Component.FFMPEG, get_message(error)))
 
+        if self.install_deno:
+            try:
+                self._install_deno()
+            except errors as error:
+                self._emit(UpdateFailed(Component.DENO, get_message(error)))
+
         if not self.quiet:
             self._emit(UpdateFinished())
 
@@ -206,6 +225,7 @@ def check_requirements(options: dict[str, Any]) -> RequirementsChecked:
     return RequirementsChecked(
         has_backend=get_backend_path(options).is_file(),
         ffmpeg=find_ffmpeg(options.get("ffmpeg_path", "")),
+        js_runtime=find_js_runtime(),
     )
 
 

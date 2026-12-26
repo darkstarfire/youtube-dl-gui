@@ -78,7 +78,7 @@ VERSION_TIMEOUT = 30
 
 
 class UnsupportedPlatformError(BinaryError):
-    """There are no FFmpeg builds for this system."""
+    """There are no builds of the program for this system."""
 
 
 @dataclass(frozen=True)
@@ -145,7 +145,8 @@ def get_managed_dir() -> Path:
     return Path(get_data_path()) / "ffmpeg"
 
 
-def _get_platform(system: str = "", machine: str = "") -> tuple[str, str]:
+def get_platform(system: str = "", machine: str = "") -> tuple[str, str]:
+    """Return the names of the system and of the architecture, this one by default."""
     system = (system or platform.system()).lower()
     machine = (machine or platform.machine()).lower()
 
@@ -159,7 +160,7 @@ def get_install_size(system: str = "", machine: str = "") -> tuple[int, int] | N
         None if there are no builds for the system.
 
     """
-    return INSTALL_SIZES.get(_get_platform(system, machine))
+    return INSTALL_SIZES.get(get_platform(system, machine))
 
 
 def get_archives(system: str = "", machine: str = "") -> tuple[Archive, ...]:
@@ -169,7 +170,7 @@ def get_archives(system: str = "", machine: str = "") -> tuple[Archive, ...]:
         UnsupportedPlatformError: If there are no builds for the system.
 
     """
-    system, architecture = _get_platform(system, machine)
+    system, architecture = get_platform(system, machine)
 
     if system == "darwin" and architecture in MACOS_BUILDS:
         url = MACOS_BUILDS_URL.format(MACOS_BUILDS[architecture])

@@ -1305,3 +1305,30 @@ msgstr "Una interfaz gráfica multiplataforma para yt-dlp, también compatible c
 
 msgid "It may fail on some sites, yt-dlp is recommended"
 msgstr "Puede fallar en algunos sitios; se recomienda yt-dlp"
+
+msgid "JavaScript runtime"
+msgstr "Entorno de JavaScript"
+
+msgid "yt-dlp needs it for some formats of YouTube"
+msgstr "yt-dlp lo necesita para algunos formatos de YouTube"
+
+msgid "Install or update Deno"
+msgstr "Instalar o actualizar Deno"
+
+msgid "youtube-dl does not use it"
+msgstr "youtube-dl no lo usa"
+
+msgid "Selected in the extra arguments"
+msgstr "Seleccionado en los argumentos adicionales"
+
+msgid "There are no Deno builds for {0} {1}"
+msgstr "No hay versiones de Deno para {0} {1}"
+
+msgid "The downloaded Deno does not work on this system"
+msgstr "El Deno descargado no funciona en este sistema"
+
+msgid "Install Deno"
+msgstr "Instalar Deno"
+
+msgid "No JavaScript runtime: YouTube may fail"
+msgstr "Sin entorno de JavaScript: YouTube puede fallar"

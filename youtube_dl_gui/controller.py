@@ -493,6 +493,10 @@ class QueueController:
         """Install or update FFmpeg. Returns False if it's not possible now."""
         return self._update(update_backend=False, reinstall_ffmpeg=True)
 
+    def install_deno(self) -> bool:
+        """Install or update Deno. Returns False if it's not possible now."""
+        return self._update(update_backend=False, install_deno=True)
+
     def _update(self, **kwargs: Any) -> bool:
         if self.is_running or self.is_updating:
             return False

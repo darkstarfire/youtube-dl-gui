@@ -264,6 +264,9 @@ class OptionsManager:
             check_releases (bool): When True look for new versions of yt-dlg
                 periodically. See the selfupdate module.
 
+            js_runtime_notice (bool): When True notify that there is no JavaScript
+                runtime for yt-dlp. It's False after the user ignores the notice.
+
             schema_version (int): Version of the settings file, see _migrate().
 
             preset (str): Selected preset, see the presets module. The options
@@ -347,6 +350,7 @@ class OptionsManager:
             "add_metadata": False,
             "disable_update": False,
             "check_releases": True,
+            "js_runtime_notice": True,
         }
 
         # Set the youtubedl_path again if the disable_update option is set
