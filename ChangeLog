@@ -17,6 +17,8 @@ The numbers at the right of the one that changes start again from 0. The tags of
 
 ### Fixed
 - The Linux executable did not show the arrows of the lists
+- yt-dlg did not start on Wayland without XWayland. X11 is still the default if it's available
+- The windows of the Linux executable did not have title bar and borders with the native backend of Wayland (KDE Plasma, labwc...)
 
 ## [2.0.1] - 2026-12-23
 ### Changed

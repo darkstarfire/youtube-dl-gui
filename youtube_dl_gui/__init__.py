@@ -33,8 +33,9 @@ if sys.platform == "linux":
             os.environ["LD_LIBRARY_PATH"] = _library_path
 
     if os.environ.get("WAYLAND_DISPLAY"):
-        # The user can select the native backend with GDK_BACKEND=wayland
-        os.environ.setdefault("GDK_BACKEND", "x11")
+        # The native backend is only used if there is not an X server (XWayland).
+        # The user can always select it with GDK_BACKEND=wayland
+        os.environ.setdefault("GDK_BACKEND", "x11,wayland")
 
     if not os.path.exists(os.environ.get("SSL_CERT_DIR", "")):
         os.environ["SSL_CERT_DIR"] = "/etc/ssl/certs:/usr/local/ssl/certs"

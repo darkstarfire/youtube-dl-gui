@@ -287,7 +287,7 @@ class TestDisplayBackend(unittest.TestCase):
 
     def test_backend(self):
         wayland = {"WAYLAND_DISPLAY": "wayland-0"}
-        self.assertEqual(self.get_backend("linux", **wayland), "x11")
+        self.assertEqual(self.get_backend("linux", **wayland), "x11,wayland")
         self.assertEqual(self.get_backend("linux"), "None")
         self.assertEqual(self.get_backend("win32", **wayland), "None")
         self.assertEqual(self.get_backend("darwin", **wayland), "None")

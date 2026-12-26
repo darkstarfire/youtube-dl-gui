@@ -15,6 +15,7 @@ from typing import Any, Callable
 
 import wx
 
+from . import wayland
 from .darktheme import apply_theme, fix_gtk_icons
 from .info import __appname__, __packagename__
 from .logmanager import LogManager
@@ -56,12 +57,18 @@ def _displayHook(obj: Any) -> None:
 class BaseApp(wx.App):
     """Base wx Application"""
 
+    @staticmethod
+    def IsDisplayAvailable() -> bool:
+        """wxPython 4.2 only looks for an X server."""
+        return wx.App.IsDisplayAvailable() or wayland.is_available()
+
     def OnInit(self) -> bool:
         super().OnInit()
         sys.displayhook = _displayHook
 
         apply_theme(self, opt_manager.options["theme"])
         fix_gtk_icons()
+        wayland.fix_decorations()
 
         self.appName: str = __appname__
         self.locale: wx.Locale | None = None

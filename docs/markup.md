@@ -101,7 +101,7 @@ MainFrame
 - **Ícones:** SVG com `wx.BitmapBundle`, o que exige wxPython 4.2. O mínimo atual é 4.0.7.
 - **Temas:** no GTK e no macOS, seguir o sistema. No Windows, manter o escuro manual como opção, pois a série 4.2 não oferece modo escuro nativo.
 - **Status:** nunca só por cor, sempre com texto ou ícone.
-- **Wayland:** o app força X11 (`__init__.py:22`), o que pode borrar a tela em escala fracionada. Vale testar sem isso.
+- **Wayland:** o app prefere X11 (`GDK_BACKEND=x11,wayland` em `__init__.py`) e só usa o Wayland nativo sem XWayland, o que pode borrar a tela em escala fracionada. Vale testar sem isso.
 
 ### Mensagens de erro
 
