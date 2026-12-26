@@ -108,6 +108,8 @@ class TestFindRuntime(RuntimeTestCase):
         self.add("qjs", b"QuickJS version 2021-03-27\n")
         self.add("bun", b"1.2.10\n")
         self.assertIsNone(self.find())
+        # Both files can have the same modification time in Windows
+        jsruntime._get_version.cache_clear()
         self.add("bun", b"1.2.11 \n")
         self.assertEqual(self.find().name, "bun")
 
@@ -184,6 +186,7 @@ class TestInstallDeno(RuntimeTestCase):
             progress = mock.Mock()
             runtime = self.install(progress=progress)
             self.assertEqual(runtime.version, version)
+            jsruntime._get_version.cache_clear()
             self.assertEqual(self.find(), runtime)
             self.assertEqual(list(self.managed.iterdir()), [runtime.path])
             progress.assert_called()
