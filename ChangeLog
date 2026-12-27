@@ -12,8 +12,14 @@ The versions of this fork are `version.major.minor`:
 The numbers at the right of the one that changes start again from 0. The tags of the releases have a `v` before the version, e.g. `v2.0.0`.
 
 ## [Unreleased]
+
+## [2.2.1] - 2026-12-27
 ### Added
-- Executables for Windows and Linux of 32 bits, and an AppImage for Linux of 32 bits
+- Executables for Windows and Linux of 32 bits, and an AppImage for Linux of 32 bits. The releases have six files: Windows, Linux and AppImage, all of them for 32 and 64 bits
+
+### Changed
+- The executables of 32 bits are only updated with other ones of 32 bits, also in the systems of 64 bits
+- The Linux files of 32 bits and the Windows executables are opened before publishing a release, and the architecture of the six files is checked
 
 ### Fixed
 - yt-dlp could not be opened in Windows of 32 bits, the file for 64 bits was downloaded
@@ -156,7 +162,8 @@ Versions of the original project, [oleksis/youtube-dl-gui](https://github.com/ol
 - Replace mainframe.CustomComboBox for mainframe.ListBoxComboPopup
 - Remove twodict Dependency
 
-[Unreleased]: https://github.com/darkstarfire/youtube-dl-gui/compare/v2.2.0...HEAD
+[Unreleased]: https://github.com/darkstarfire/youtube-dl-gui/compare/v2.2.1...HEAD
+[2.2.1]: https://github.com/darkstarfire/youtube-dl-gui/compare/v2.2.0...v2.2.1
 [2.2.0]: https://github.com/darkstarfire/youtube-dl-gui/compare/v2.1.0...v2.2.0
 [2.1.0]: https://github.com/darkstarfire/youtube-dl-gui/compare/v2.0.1...v2.1.0
 [2.0.1]: https://github.com/darkstarfire/youtube-dl-gui/compare/v2.0.0...v2.0.1
