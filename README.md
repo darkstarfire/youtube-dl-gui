@@ -49,6 +49,7 @@ It also has new presets, categories in the preferences, FFmpeg installation and 
 From the [latest release](https://github.com/darkstarfire/youtube-dl-gui/releases/latest) of this fork:
 
 * [yt-dlg](https://github.com/darkstarfire/youtube-dl-gui/releases/latest/download/yt-dlg) (Linux x86_64)
+* [yt-dlg-x86_64.AppImage](https://github.com/darkstarfire/youtube-dl-gui/releases/latest/download/yt-dlg-x86_64.AppImage) (Linux x86_64, also in old distributions and the ones without glibc)
 * [yt-dlg.exe](https://github.com/darkstarfire/youtube-dl-gui/releases/latest/download/yt-dlg.exe) (Windows x64)
 * [SHA2-256SUMS](https://github.com/darkstarfire/youtube-dl-gui/releases/latest/download/SHA2-256SUMS)
 
@@ -57,8 +58,13 @@ yt-dlg looks for a new release of this fork when it starts and once a day. Nothi
 
 | Installation | What yt-dlg does |
 | --- | --- |
-| Standalone executable of the releases, in a directory where you can write | Offers the update. It downloads the new executable, verifies its SHA256 and installs it when you close the window |
+| Standalone executable of the releases, in a directory where you can write | Offers the update. It downloads the new executable, verifies its SHA256 and asks if you want to restart now. Otherwise it's installed when you close the window |
+| AppImage | Only shows a notice, download the new file from the release |
 | Package of a distribution, wheel, installer or source code | Only shows a notice, use your package manager |
+
+The AppImage follows the guidelines of [Anylinux](https://github.com/pkgforge-dev/Anylinux-AppImages): it has all the libraries that it needs, so it does not depend on the ones of the system. Make it executable with `chmod +x yt-dlg-x86_64.AppImage` and open it.
+
+With `Restart now` yt-dlg is closed, the new version is installed and it opens by itself. The list of videos is not kept, so there is a warning if there are videos waiting or being downloaded. It's also in the settings menu, as `Restart and update`.
 
 An executable inside of `/usr` (except `/usr/local`), `/opt` or `Program Files` belongs to a package manager. The packages can also be built with the updates disabled, see `python setup.py no_updates`.
 
@@ -90,7 +96,7 @@ sudo apt install make
 ```
 
 * Download & extract the source
-* Change directory into *youtube-dl-gui-2.1.0*
+* Change directory into *youtube-dl-gui-2.2.0*
 * Create virtual environment
 ```bash
 make clean-requirements

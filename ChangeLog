@@ -13,6 +13,26 @@ The numbers at the right of the one that changes start again from 0. The tags of
 
 ## [Unreleased]
 
+## [2.2.0] - 2026-12-27
+### Added
+- Restart yt-dlg when its new version has been downloaded: it's closed, updated and opened again. There is a warning if the queue has videos, and the update can still wait until the window is closed
+- AppImage for Linux, with all its libraries. It follows the guidelines of Anylinux to work in any distribution, on X11 and Wayland
+
+### Fixed
+- It was not possible to download anything else, until a restart, after an unexpected answer of GitHub during an update
+- yt-dlg kept running without a window, and the queue did not advance, if the location of FFmpeg had an unknown user (`~name`)
+- The queue stopped if a video was removed just when its download was starting
+- The passwords were written in the log when the CLI Backend could not be started
+- The CLI Backend kept running if its output was not the expected one, and the download failed
+- Wrong destination if a folder has the character `~` in its name, e.g. the short names of Windows
+- The list of destinations showed other folder if their names only differ in the case
+- Error message after shutting down the computer in the systems that are not in English
+- Open the files and folders on macOS
+- Delete the temporary files of the previews that are cancelled
+
+### Removed
+- Widgets and functions that were not used since the version 2.0.0
+
 ## [2.1.0] - 2026-12-25
 ### Added
 - The preferences show the JavaScript runtime that yt-dlp uses for YouTube, and Deno can be installed from there or from the settings menu
@@ -131,7 +151,8 @@ Versions of the original project, [oleksis/youtube-dl-gui](https://github.com/ol
 - Replace mainframe.CustomComboBox for mainframe.ListBoxComboPopup
 - Remove twodict Dependency
 
-[Unreleased]: https://github.com/darkstarfire/youtube-dl-gui/compare/v2.1.0...HEAD
+[Unreleased]: https://github.com/darkstarfire/youtube-dl-gui/compare/v2.2.0...HEAD
+[2.2.0]: https://github.com/darkstarfire/youtube-dl-gui/compare/v2.1.0...v2.2.0
 [2.1.0]: https://github.com/darkstarfire/youtube-dl-gui/compare/v2.0.1...v2.1.0
 [2.0.1]: https://github.com/darkstarfire/youtube-dl-gui/compare/v2.0.0...v2.0.1
 [2.0.0]: https://github.com/darkstarfire/youtube-dl-gui/releases/tag/v2.0.0
