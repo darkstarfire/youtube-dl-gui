@@ -741,3 +741,30 @@ msgstr "yt-dlp 的跨平台图形界面，同时兼容 youtube-dl，使用 wxPyt
 
 msgid "It may fail on some sites, yt-dlp is recommended"
 msgstr "在某些网站上可能会失败，推荐使用 yt-dlp"
+
+msgid "{0} is ready. Restart now?"
+msgstr "{0} 已准备就绪。现在重启吗?"
+
+msgid "Restart now"
+msgstr "现在重启"
+
+msgid "Later"
+msgstr "稍后"
+
+msgid "Restart and update"
+msgstr "重启并更新"
+
+msgid "There are downloads in progress. If you restart now they will be stopped,\nand the list of videos will be lost. Restart anyway?"
+msgstr "有正在进行的下载。如果现在重启,下载将停止,\n视频列表也将丢失。仍要重启吗?"
+
+msgid "The videos of the list that have not been downloaded will be lost.\nRestart anyway?"
+msgstr "列表中尚未下载的视频将丢失。\n仍要重启吗?"
+
+msgid "The previous yt-dlg is still running"
+msgstr "之前的 yt-dlg 仍在运行"
+
+msgid "{0} could not be installed: {1}\nOpen yt-dlg manually, it is still the previous version."
+msgstr "无法安装 {0}:{1}\n请手动打开 yt-dlg,它仍是之前的版本。"
+
+msgid "{0} was installed, but it could not be opened.\nOpen it manually: {1}"
+msgstr "{0} 已安装,但无法打开。\n请手动打开:{1}"

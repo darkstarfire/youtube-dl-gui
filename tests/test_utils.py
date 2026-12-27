@@ -56,12 +56,35 @@ class TestUtils(unittest.TestCase):
         self.assertEqual(encoding, "utf-8")
         mock_getpreferredencoding.assert_called_once()
 
-    def test_get_key(self):
-        dictionary = {"key": "value"}
-        result = utils.get_key("value", dictionary)
-        self.assertEqual(result, "key")
-        result = utils.get_key("value2", dictionary)
-        self.assertEqual(result, "")
+    @mock.patch("youtube_dl_gui.utils.locale_getpreferredencoding")
+    def test_get_encoding_unknown(self, mock_getpreferredencoding):
+        mock_getpreferredencoding.return_value = "unknown"
+        self.assertEqual(utils.get_encoding(), "utf-8")
+
+    def test_remove_shortcuts(self):
+        home = str(Path.home())
+        for path, expected in (
+            ("~", home),
+            ("~/videos", f"{home}/videos"),
+            ("~\\videos", f"{home}\\videos"),
+            ("C:\\Users\\LONGNA~1\\Videos", "C:\\Users\\LONGNA~1\\Videos"),
+            ("/mnt/a~b", "/mnt/a~b"),
+        ):
+            with self.subTest(path=path):
+                self.assertEqual(utils.remove_shortcuts(path), expected)
+
+    def test_shutdown(self):
+        with mock.patch.object(utils.subprocess, "Popen") as popen:
+            popen.return_value.communicate.return_value = ("", "")
+            self.assertTrue(utils.shutdown_sys("password"))
+            popen.return_value.communicate.return_value = ("", "Sorry, try again.")
+            self.assertFalse(utils.shutdown_sys("password"))
+            if not utils.IS_WINDOWS:
+                # The prompt is translated by sudo
+                command = popen.call_args[0][0]
+                self.assertEqual(command[:4], ["sudo", "-S", "-p", ""])
+            popen.side_effect = FileNotFoundError
+            self.assertFalse(utils.shutdown_sys("password"))
 
     def test_get_time(self):
         timestamp = 1621991858.3169
@@ -91,25 +114,6 @@ class TestToBytes(unittest.TestCase):
 
     def test_to_bytes_terabytes(self):
         self.assertEqual(utils.to_bytes("1.00TiB"), 1099511627776.00)
-
-
-class TestFormatBytes(unittest.TestCase):
-    """Test case for the format_bytes method."""
-
-    def test_format_bytes_bytes(self):
-        self.assertEqual(utils.format_bytes(518.00), "518.00B")
-
-    def test_format_bytes_kilobytes(self):
-        self.assertEqual(utils.format_bytes(1024.00), "1.00KiB")
-
-    def test_format_bytes_megabytes(self):
-        self.assertEqual(utils.format_bytes(1048576.00), "1.00MiB")
-
-    def test_format_bytes_gigabytes(self):
-        self.assertEqual(utils.format_bytes(1073741824.00), "1.00GiB")
-
-    def test_format_bytes_terabytes(self):
-        self.assertEqual(utils.format_bytes(1099511627776.00), "1.00TiB")
 
 
 class TestBuildCommand(unittest.TestCase):
@@ -230,6 +234,13 @@ class TestExternalPrograms(unittest.TestCase):
         popen.assert_called_once()
         self.assertEqual(popen.call_args[0][0], ("xdg-open", str(PATH)))
         popen.return_value.wait.assert_not_called()
+
+    def test_open_file_on_macos(self):
+        with mock.patch.object(utils.subprocess, "Popen") as popen, mock.patch.object(
+            utils.sys, "platform", "darwin"
+        ):
+            self.assertTrue(utils.open_file(str(PATH)))
+        self.assertEqual(popen.call_args[0][0], ("open", str(PATH)))
 
 
 if __name__ == "__main__":

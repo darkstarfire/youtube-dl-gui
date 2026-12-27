@@ -205,21 +205,6 @@ class TestGetLength(unittest.TestCase):
         self.assertEqual(len(dlist), 0)
 
 
-class TestHasItem(unittest.TestCase):
-
-    """Test case for the DownloadList has_item method."""
-
-    def setUp(self):
-        mock_ditem = mock.Mock(object_id=1337)
-        self.dlist = DownloadList([mock_ditem])
-
-    def test_has_item_true(self):
-        self.assertTrue(self.dlist.has_item(1337))
-
-    def test_has_item_false(self):
-        self.assertFalse(self.dlist.has_item(1000))
-
-
 class TestGetItems(unittest.TestCase):
 
     """Test case for the DownloadList get_items method."""

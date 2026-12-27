@@ -129,6 +129,11 @@ class TestYtdlpAdapter(unittest.TestCase):
         update = self.adapter.parse("[download] Destination: a.mp4")
         self.assertEqual((update.filename, update.extension), ("a", ".mp4"))
 
+    def test_null_values(self):
+        line = '{"status": "downloading", "downloaded_bytes": null, "total_bytes": 5}'
+        update = self.adapter.parse(YtdlpAdapter.TAG + line)
+        self.assertEqual((update.progress, update.filesize), (0.0, 5))
+
 
 class TestGetAdapter(unittest.TestCase):
     def test_get_adapter(self):

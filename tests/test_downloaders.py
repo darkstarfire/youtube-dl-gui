@@ -894,6 +894,19 @@ class TestExtractData(unittest.TestCase):
                     {"status": "Downloading", "percent": percent},
                 )
 
+    def test_unusual_lines(self):
+        """An exception here means that the download fails."""
+        for line in (
+            "[download] 50.0% of 10MiB",
+            "[download] 100% of",
+            "[download] 50% of",
+            "[hlsnative] one two three four five six",
+            "[hlsnative] Downloading segment number 1 / 0",
+        ):
+            with self.subTest(line=line):
+                data = downloaders.extract_data(line)
+                self.assertEqual(data["status"], "Downloading")
+
     def test_incomplete_lines(self):
         for line in ("[download]", "[download] Downloading", "[download] x"):
             with self.subTest(line=line):
@@ -936,6 +949,35 @@ class TestYoutubeDLDownloader(unittest.TestCase):
         self.assertEqual(downloader.download("url"), downloader.ERROR)
         self.assertIs(self.data[-1].state, DownloadState.FAILED)
         self.assertIn("Failed to start CLI Backend", self.data[-1].error_message)
+
+    def test_passwords_are_not_in_the_log(self):
+        downloader = self.create_downloader(str(PATH / "missing" / "yt-dlp"))
+        downloader.download("url", ["-p", "secret"])
+        self.assertIn("missing", self.log[0])
+        self.assertNotIn("secret", "".join(self.log))
+
+    def test_process_is_not_left_running(self):
+        """Something fails while its output is being read."""
+        downloader = self.create_downloader()
+        processes = []
+
+        def fail(_update):
+            processes.append(downloader._proc)
+            raise RuntimeError
+
+        downloader.data_hook = fail
+        script = (
+            "import sys, time; print('ERROR: old', file=sys.stderr, flush=True);"
+            "print('[x] 1', flush=True); time.sleep(60)"
+        )
+        with self.assertRaises(RuntimeError):
+            downloader.download("url", ["-c", script])
+        self.assertIsNotNone(processes[0].returncode)
+
+        # The next one does not have the errors of the previous one
+        downloader.data_hook = self.data.append
+        self.assertEqual(downloader.download("url", ["-c", ""]), downloader.OK)
+        self.assert_last_data(DownloadState.COMPLETED, "")
 
     def test_missing_binary_after_success(self):
         """The result of the previous process must not be reused."""

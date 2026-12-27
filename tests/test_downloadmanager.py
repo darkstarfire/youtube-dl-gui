@@ -92,6 +92,36 @@ class TestDownloadManager(ManagerTestCase):
         self.assertEqual(self.items[1].error_message, "x: bad")
         self.assertIn(ItemChanged(self.items[0].object_id), self.events)
 
+    def test_item_removed_while_it_starts(self):
+        """The user removes it after fetch_next(), the queue must not stop."""
+        fetch_next = DownloadList.fetch_next
+        removed = []
+
+        def remove_first(downloads):
+            item = fetch_next(downloads)
+            if item is not None and not removed:
+                removed.append(item)
+                downloads.remove(item.object_id)
+            return item
+
+        with mock.patch.object(DownloadList, "fetch_next", remove_first):
+            self.start(["-c", ""], ["-c", ""])
+            self.assertEqual(self.finish().successful, 1)
+        self.assertEqual(
+            self.get_states(), [DownloadState.QUEUED, DownloadState.COMPLETED]
+        )
+
+    def test_unexpected_error(self):
+        """The workers are not daemons, they would keep yt-dlg running."""
+        with mock.patch(
+            "youtube_dl_gui.downloadmanager.get_js_runtime_options",
+            side_effect=RuntimeError,
+        ), mock.patch("threading.excepthook"):
+            self.start(["-c", ""])
+            self.manager.join(20)
+        self.assertFalse(self.manager.is_alive())
+        self.assertFalse(any(worker.is_alive() for worker in self.manager._workers))
+
     def test_cancel_only_one_item(self):
         self.start(SLEEP, ["-c", ""])
         self.wait(lambda: self.items[0].state.is_active)

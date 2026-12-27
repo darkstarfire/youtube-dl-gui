@@ -26,7 +26,8 @@ from youtube_dl_gui import (
     queuepanel,
     widgets,
 )
-from youtube_dl_gui.events import ReleaseFound, RequirementsChecked
+from youtube_dl_gui.events import AppUpdateReady, ReleaseFound, RequirementsChecked
+from youtube_dl_gui.models import StagedUpdate
 from youtube_dl_gui.utils import YOUTUBEDL_BIN
 
 PACKAGE = PATH.parent / "youtube_dl_gui"
@@ -210,6 +211,16 @@ class TestLongTexts(OptionsTestCase):
             with self.subTest(can_install=can_install):
                 self.assertTrue(window.info_bar.IsShown())
                 self.assertEqual(self.get_cut_controls(window), [])
+
+    def test_app_update_notice(self):
+        window = mainframe.MainFrame(self.opt_manager)
+        path = Path("yt-dlg")
+        update = StagedUpdate("10.10.10", path, "", path)
+        window._on_backend_event(AppUpdateReady(update))
+        window.SetSize(window.GetMinSize())
+        window.Layout()
+        self.assertTrue(window.info_bar.IsShown())
+        self.assertEqual(self.get_cut_controls(window), [])
 
     def test_about(self):
         dialog = aboutdialog.AboutDialog(self.frame)

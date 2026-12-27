@@ -231,6 +231,19 @@ class TestPreviewLoader(TempDirTestCase):
         self.loader.close()
         self.assertFalse(any(path.exists() for path in files))
 
+    def test_files_of_a_cancelled_preview(self):
+        """The item is removed while its thumbnail is being downloaded."""
+        self.output = json.dumps(VIDEO)
+        self.mock_download.side_effect = lambda url: (
+            self.loader.cancel(1) or create_png()
+        )
+        self.loader.request(1, URL, OPTIONS)
+        thread = self.loader._threads[1]
+        thread.join(20)
+        self.assertFalse(thread.is_alive())
+        self.assertEqual(self.events, [])
+        self.assertEqual(list(self.loader._directory.iterdir()), [])
+
     def test_problems_with_the_thumbnail(self):
         """The rest of the information is still useful."""
         big = b"\x89PNG\r\n\x1a\n" + b"\0" * 8 + struct.pack(">II", 60000, 60000)

@@ -744,3 +744,30 @@ msgstr "Multiplatformní grafické rozhraní pro yt-dlp, kompatibilní také s y
 
 msgid "It may fail on some sites, yt-dlp is recommended"
 msgstr "Na některých stránkách může selhat; doporučuje se yt-dlp"
+
+msgid "{0} is ready. Restart now?"
+msgstr "{0} je připraven. Restartovat nyní?"
+
+msgid "Restart now"
+msgstr "Restartovat nyní"
+
+msgid "Later"
+msgstr "Později"
+
+msgid "Restart and update"
+msgstr "Restartovat a aktualizovat"
+
+msgid "There are downloads in progress. If you restart now they will be stopped,\nand the list of videos will be lost. Restart anyway?"
+msgstr "Probíhá stahování. Při restartu se zastaví\na seznam videí bude ztracen. Přesto restartovat?"
+
+msgid "The videos of the list that have not been downloaded will be lost.\nRestart anyway?"
+msgstr "Videa ze seznamu, která nebyla stažena, budou ztracena.\nPřesto restartovat?"
+
+msgid "The previous yt-dlg is still running"
+msgstr "Předchozí yt-dlg je stále spuštěný"
+
+msgid "{0} could not be installed: {1}\nOpen yt-dlg manually, it is still the previous version."
+msgstr "{0} se nepodařilo nainstalovat: {1}\nOtevřete yt-dlg ručně, je to stále předchozí verze."
+
+msgid "{0} was installed, but it could not be opened.\nOpen it manually: {1}"
+msgstr "{0} byl nainstalován, ale nepodařilo se ho otevřít.\nOtevřete ho ručně: {1}"

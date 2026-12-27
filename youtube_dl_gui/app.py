@@ -21,6 +21,7 @@ from .info import __appname__, __packagename__
 from .logmanager import LogManager
 from .mainframe import MainFrame
 from .optionsmanager import OptionsManager
+from .relauncher import show_message
 from .utils import get_config_path, get_locale_file
 from .version import __version__
 
@@ -70,7 +71,6 @@ class BaseApp(wx.App):
         fix_gtk_icons()
         wayland.fix_decorations()
 
-        self.appName: str = __appname__
         self.locale: wx.Locale | None = None
         wx.Locale.AddCatalogLookupPathPrefix(locale_dir)
         self.updateLanguage(opt_manager.options.get("locale_name", "en_US"))
@@ -159,6 +159,9 @@ def main() -> int:
     controller.check_releases()
 
     app.MainLoop()
-    controller.install_app_update()
+    message = controller.finish_app_update()
+
+    if message:
+        show_message(message)
 
     return _error

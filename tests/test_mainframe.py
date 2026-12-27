@@ -403,6 +403,91 @@ class TestMainFrame(OptionsTestCase):
         self.assertEqual(message, "Failed to install yt-dlg: offline")
         self.assertEqual(labels, ["Try again", "Close"])
 
+    def set_app_update(self):
+        path = Path("yt-dlg")
+        self.send(AppUpdateReady(StagedUpdate("2.2.0", path, "", path)))
+        self.assertEqual(self.window._notice, "app")
+
+    def restart(self, answer=None) -> bool:
+        """Return True if yt-dlg is closed. Without an answer there is no question."""
+        with mock.patch.object(self.window, "close") as close, mock.patch.object(
+            self.window, "_confirm", return_value=answer
+        ) as confirm:
+            self.window._restart()
+        self.assertEqual(confirm.called, answer is not None)
+        self.assertEqual(self.controller._must_restart, close.called)
+        return close.called
+
+    def test_app_update_question(self):
+        path = Path("yt-dlg")
+        event = AppUpdateReady(StagedUpdate("2.2.0", path, "", path))
+        message, labels = self.get_notice(event)
+        self.assertEqual(message, "yt-dlg 2.2.0 is ready. Restart now?")
+        self.assertEqual(labels, ["Restart now", "Later"])
+
+    def test_restart_with_an_empty_queue(self):
+        self.set_app_update()
+        self.assertTrue(self.restart())
+
+    def test_restart_with_finished_videos(self):
+        (item,) = self.add("a")
+        item.state = DownloadState.COMPLETED
+        self.set_app_update()
+        self.assertTrue(self.restart())
+
+    def test_restart_with_active_downloads(self):
+        self.add("a")
+        self.set_app_update()
+        with mock.patch.object(
+            QueueController, "is_running", new_callable=mock.PropertyMock
+        ) as is_running:
+            is_running.return_value = True
+            self.assertFalse(self.restart(False))
+            # It's still possible to do it later
+            self.assertEqual(self.window._notice, "app")
+            self.assertTrue(self.restart(True))
+
+    def test_restart_with_waiting_videos(self):
+        for state in (DownloadState.READY, DownloadState.PAUSED):
+            with self.subTest(state=state):
+                (item,) = self.add("a") or self.controller.downloads.get_items()
+                item.state = state
+                self.set_app_update()
+                self.assertFalse(self.restart(False))
+
+    def test_restart_waits_for_the_installations(self):
+        """E.g. FFmpeg is being installed."""
+        self.set_app_update()
+        self.controller._update_thread = mock.Mock()
+        self.assertFalse(self.restart())
+        self.assertIn("Please wait", self.window.footer.text.GetLabel())
+        self.controller._update_thread = None
+
+    def test_restart_later(self):
+        self.set_app_update()
+        self.window._postpone_restart()
+        self.assertEqual(self.window._notice, "")
+        self.assertIn(
+            "2.2.0 will be installed when you close",
+            self.window.footer.text.GetLabel(),
+        )
+        self.assertFalse(self.controller._must_restart)
+
+        # It does not ask again, but it's in the menu
+        self.set_requirements(True, FFMPEG)
+        self.assertEqual(self.window._notice, "")
+        with mock.patch.object(self.window, "_popup") as popup:
+            self.window._show_settings_menu()
+        labels = [i.GetItemLabel() for i in popup.call_args[0][0].GetMenuItems()]
+        self.assertIn("Restart and update", labels)
+        self.assertNotIn("Update yt-dlg", labels)
+
+    def test_question_returns_after_other_notice(self):
+        self.set_app_update()
+        self.window._show_error("Error")
+        self.window._close_notice()
+        self.assertEqual(self.window._notice, "app")
+
     def test_queue_finished(self):
         self.mock_start.return_value = False  # The queue is empty
 

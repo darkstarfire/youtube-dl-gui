@@ -337,6 +337,9 @@ class PreviewThread(Thread):
 
         if not self._cancelled.is_set():
             self._emit(PreviewLoaded(self.request_id, self.object_id, preview))
+        else:
+            # Nobody else knows these files
+            PreviewLoader.delete_files(preview)
 
     def _load(self) -> Preview | None:
         info = json.loads(self._run_backend(get_command(self.url, self._options)))

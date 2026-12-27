@@ -259,7 +259,8 @@ def find_ffmpeg(
 
     """
     if configured:
-        path = Path(configured).expanduser()
+        # Unlike Path.expanduser(), it does not fail with an unknown user
+        path = Path(os.path.expanduser(configured))
         directory = path if path.is_dir() else path.parent
         location = _find_in_directory(directory, FFmpegLocation.CONFIGURED)
 

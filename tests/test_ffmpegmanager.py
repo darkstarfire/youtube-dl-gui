@@ -102,6 +102,10 @@ class TestFindFFmpeg(FFmpegTestCase):
         in_path = FFmpegLocation(ffmpeg, "system", True)
         self.assertEqual(in_path.add_to_options(["-i"]), ["-i"])
 
+    def test_unknown_user(self):
+        for path in ("~unknown-user/ffmpeg", "~unknown-user"):
+            self.assertIsNone(ffmpegmanager.find_ffmpeg(path, self.managed))
+
 
 class TestIsWorking(TempDirTestCase):
     def run_with(self, **kwargs) -> bool:

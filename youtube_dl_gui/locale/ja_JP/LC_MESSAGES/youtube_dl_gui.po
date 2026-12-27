@@ -743,3 +743,30 @@ msgstr "yt-dlp 用のクロスプラットフォーム GUI です。youtube-dl �
 
 msgid "It may fail on some sites, yt-dlp is recommended"
 msgstr "一部のサイトで失敗することがあります。yt-dlp を推奨します"
+
+msgid "{0} is ready. Restart now?"
+msgstr "{0} の準備ができました。今すぐ再起動しますか?"
+
+msgid "Restart now"
+msgstr "今すぐ再起動"
+
+msgid "Later"
+msgstr "後で"
+
+msgid "Restart and update"
+msgstr "再起動して更新"
+
+msgid "There are downloads in progress. If you restart now they will be stopped,\nand the list of videos will be lost. Restart anyway?"
+msgstr "ダウンロードが進行中です。今すぐ再起動すると停止され、\n動画のリストは失われます。それでも再起動しますか?"
+
+msgid "The videos of the list that have not been downloaded will be lost.\nRestart anyway?"
+msgstr "リスト内のまだダウンロードされていない動画は失われます。\nそれでも再起動しますか?"
+
+msgid "The previous yt-dlg is still running"
+msgstr "以前の yt-dlg がまだ実行中です"
+
+msgid "{0} could not be installed: {1}\nOpen yt-dlg manually, it is still the previous version."
+msgstr "{0} をインストールできませんでした: {1}\nyt-dlg を手動で開いてください。以前のバージョンのままです。"
+
+msgid "{0} was installed, but it could not be opened.\nOpen it manually: {1}"
+msgstr "{0} はインストールされましたが、開けませんでした。\n手動で開いてください: {1}"

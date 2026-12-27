@@ -744,3 +744,30 @@ msgstr "واجهة رسومية متعددة المنصات لبرنامج yt-dl
 
 msgid "It may fail on some sites, yt-dlp is recommended"
 msgstr "قد يفشل في بعض المواقع؛ يُنصح باستخدام yt-dlp"
+
+msgid "{0} is ready. Restart now?"
+msgstr "{0} جاهز. هل تريد إعادة التشغيل الآن؟"
+
+msgid "Restart now"
+msgstr "إعادة التشغيل الآن"
+
+msgid "Later"
+msgstr "لاحقًا"
+
+msgid "Restart and update"
+msgstr "إعادة التشغيل والتحديث"
+
+msgid "There are downloads in progress. If you restart now they will be stopped,\nand the list of videos will be lost. Restart anyway?"
+msgstr "هناك تنزيلات قيد التقدم. إذا أعدت التشغيل الآن فسيتم إيقافها\nوستفقد قائمة الفيديوهات. هل تريد إعادة التشغيل على أي حال؟"
+
+msgid "The videos of the list that have not been downloaded will be lost.\nRestart anyway?"
+msgstr "ستفقد فيديوهات القائمة التي لم يتم تنزيلها.\nهل تريد إعادة التشغيل على أي حال؟"
+
+msgid "The previous yt-dlg is still running"
+msgstr "لا يزال yt-dlg السابق قيد التشغيل"
+
+msgid "{0} could not be installed: {1}\nOpen yt-dlg manually, it is still the previous version."
+msgstr "تعذر تثبيت {0}: {1}\nافتح yt-dlg يدويًا، لا يزال الإصدار السابق."
+
+msgid "{0} was installed, but it could not be opened.\nOpen it manually: {1}"
+msgstr "تم تثبيت {0}، ولكن تعذر فتحه.\nافتحه يدويًا: {1}"

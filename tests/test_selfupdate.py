@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 import re
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -15,7 +16,7 @@ sys.path.insert(0, str(PATH.parent))
 
 from tests.test_binaries import FakeResponse, TempDirTestCase
 
-from youtube_dl_gui import binaries, selfupdate
+from youtube_dl_gui import binaries, labels, relauncher, selfupdate
 from youtube_dl_gui.events import (
     AppUpdateReady,
     Component,
@@ -25,6 +26,8 @@ from youtube_dl_gui.events import (
     UpdateStarted,
 )
 from youtube_dl_gui.selfupdate import AppUpdateThread, InstallType, ReleaseChecker
+from youtube_dl_gui.models import StagedUpdate
+from youtube_dl_gui.utils import Message
 from youtube_dl_gui.version import __version__
 
 API = "https://api.github.com/repos/darkstarfire/youtube-dl-gui/releases/latest"
@@ -362,6 +365,233 @@ class TestAppUpdate(SelfUpdateTestCase):
         self.set_package()
         selfupdate.remove_leftovers()
         self.assertTrue(self.staged.exists())
+
+
+class TestRestart(SelfUpdateTestCase):
+    """The helper process: wait for yt-dlg, replace it and open the new one."""
+
+    def setUp(self):
+        super().setUp()
+        self.digest = hashlib.sha256(self.NEW).hexdigest()
+        self.staged.write_bytes(self.NEW)
+        self.calls = []
+
+        self.process = mock.Mock()
+        self.process.wait.side_effect = subprocess.TimeoutExpired("yt-dlg", 1)
+        for name, function in (
+            ("wait_for_exit", self.wait_for_exit),
+            ("start_process", self.start_process),
+        ):
+            patcher = mock.patch.object(selfupdate, name, function)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+        self.is_closed = True
+
+    def wait_for_exit(self, pid):
+        self.calls.append(pid)
+        self.assertEqual(self.executable.read_bytes(), b"old")
+        return self.is_closed
+
+    def start_process(self, command):
+        self.calls.append(command)
+        return self.process
+
+    def finish(self) -> str:
+        """Return the message for the user."""
+        try:
+            selfupdate.finish_update(7, NEW_VERSION, self.digest)
+        except binaries.BinaryError as error:
+            return str(error)
+        return ""
+
+    def test_helper_arguments(self):
+        """The same ones that relauncher.main() reads."""
+        update = StagedUpdate("2.2.0", self.staged, "abc", self.executable)
+        selfupdate.start_update_helper(update, "pt_BR")
+        self.assertEqual(
+            self.calls,
+            [
+                [
+                    str(self.executable),
+                    selfupdate.FINISH_UPDATE_OPTION,
+                    str(os.getpid()),
+                    "2.2.0",
+                    "abc",
+                    "pt_BR",
+                ]
+            ],
+        )
+        with mock.patch.object(sys, "argv", self.calls[0]), mock.patch.object(
+            relauncher, "finish_update"
+        ) as finish:
+            self.assertEqual(relauncher.main(), 0)
+        finish.assert_called_once_with(os.getpid(), "2.2.0", "abc")
+
+    def test_open_the_new_version(self):
+        self.assertEqual(self.finish(), "")
+        self.assertEqual(self.executable.read_bytes(), self.NEW)
+        self.assertFalse(self.staged.exists())
+        # Without arguments: the new version does not update itself again
+        self.assertEqual(self.calls, [7, [str(self.executable)]])
+
+    def test_windows(self):
+        with mock.patch.object(selfupdate, "IS_WINDOWS", True):
+            self.assertEqual(self.finish(), "")
+        self.assertEqual(self.executable.read_bytes(), self.NEW)
+        self.assertEqual(self.calls[-1], [str(self.executable)])
+
+    def test_closed_by_the_user_after_opening(self):
+        self.process.wait.side_effect = None
+        self.process.wait.return_value = 0
+        self.assertEqual(self.finish(), "")
+
+    def test_new_version_cannot_be_opened(self):
+        for error in (None, OSError("Exec format error")):
+            with self.subTest(error=error):
+                self.staged.write_bytes(self.NEW)
+                self.executable.write_bytes(b"old")
+                self.process.wait.side_effect = error
+                self.process.wait.return_value = 1
+                message = self.finish()
+                self.assertIn("could not be opened", message)
+                self.assertIn(str(self.executable), message)
+                self.assertEqual(self.executable.read_bytes(), self.NEW)
+
+    def check_not_installed(self, text: str):
+        message = self.finish()
+        self.assertIn("could not be installed", message)
+        self.assertIn(text, message)
+        self.assertEqual(self.executable.read_bytes(), b"old")
+        # The old version would ask again, and again
+        self.assertNotIn([str(self.executable)], self.calls)
+
+    def test_previous_process_does_not_end(self):
+        self.is_closed = False
+        self.check_not_installed("still running")
+
+    def test_wrong_sha256(self):
+        self.staged.write_bytes(b"other")
+        self.check_not_installed("SHA256")
+
+    def test_missing_file(self):
+        self.staged.unlink()
+        self.check_not_installed(self.staged.name)
+
+    def test_package_is_never_replaced(self):
+        self.set_package()
+        self.check_not_installed("package manager")
+        self.assertEqual(self.calls, [])
+
+    def test_file_locked_for_a_while(self):
+        """An antivirus is scanning it."""
+        install = selfupdate.install_update
+        with mock.patch.object(selfupdate, "INSTALL_WAIT", 0):
+            for failures, message in (
+                (selfupdate.INSTALL_ATTEMPTS, "could not be installed"),
+                (2, ""),
+            ):
+                errors = [PermissionError("locked")] * failures
+                with self.subTest(failures=failures), mock.patch.object(
+                    selfupdate,
+                    "install_update",
+                    side_effect=lambda update, errors=errors: (
+                        self.fail_once(errors) or install(update)
+                    ),
+                ):
+                    self.assertIn(message, self.finish())
+        self.assertEqual(self.executable.read_bytes(), self.NEW)
+
+    @staticmethod
+    def fail_once(errors):
+        if errors:
+            raise errors.pop()
+
+
+class TestRelauncher(unittest.TestCase):
+    ARGUMENTS = [
+        "yt-dlg",
+        selfupdate.FINISH_UPDATE_OPTION,
+        "7",
+        "2.2.0",
+        "abc",
+        "de_DE",
+    ]
+
+    def run_main(self, arguments, error=None):
+        with mock.patch.object(sys, "argv", arguments), mock.patch.object(
+            relauncher, "finish_update", side_effect=error
+        ), mock.patch.object(relauncher, "MessageApp") as app, mock.patch.object(
+            relauncher.wx, "MessageBox"
+        ) as message_box:
+            return relauncher.main(), app, message_box
+
+    def test_success(self):
+        code, app, _message_box = self.run_main(self.ARGUMENTS)
+        self.assertEqual(code, 0)
+        app.assert_not_called()
+
+    def test_every_error_is_shown(self):
+        for error in (binaries.BinaryError("{0}", "bad"), RuntimeError("bad")):
+            with self.subTest(error=error):
+                code, app, message_box = self.run_main(self.ARGUMENTS, error)
+                self.assertEqual(code, 1)
+                app.assert_called_once_with("de_DE")
+                self.assertEqual(message_box.call_args[0][0], "bad")
+
+    def test_wrong_arguments(self):
+        for arguments in (self.ARGUMENTS[:2], [*self.ARGUMENTS[:2], *"abcd"]):
+            code, app, _message_box = self.run_main(arguments)
+            self.assertEqual(code, 2)
+            app.assert_not_called()
+
+    def test_nested_message_is_translated(self):
+        texts = {"{0} failed: {1}": "{0} falhou: {1}", "Offline": "Sem rede"}
+        error = binaries.BinaryError("{0} failed: {1}", "x", Message("Offline"))
+        with mock.patch.object(labels, "_", lambda text: texts.get(text, text)):
+            self.assertEqual(labels.translate(error.message), "x falhou: Sem rede")
+
+
+class TestProcesses(unittest.TestCase):
+    def start(self, code: str) -> subprocess.Popen:
+        process = selfupdate.start_process([sys.executable, "-c", code])
+        self.addCleanup(process.wait)
+        self.addCleanup(process.kill)
+        return process
+
+    def test_wait_for_exit(self):
+        process = self.start("import time; time.sleep(60)")
+        self.assertFalse(selfupdate.wait_for_exit(process.pid, 0.2))
+        process.kill()
+        # Nobody has read its exit code, on Linux it's a zombie
+        self.assertTrue(selfupdate.wait_for_exit(process.pid, 20))
+        process.wait()
+        self.assertTrue(selfupdate.wait_for_exit(process.pid, 20))
+
+    def test_environment(self):
+        """PyInstaller must not use the files of the process that is closing."""
+        name = "PYINSTALLER_RESET_ENVIRONMENT"
+        process = self.start(f"import os, sys; sys.exit(int(os.environ['{name}']) + 4)")
+        self.assertEqual(process.wait(20), 5)
+        self.assertNotIn(name, os.environ)
+
+    @unittest.skipIf(os.name == "nt", "It uses the real functions")
+    def test_windows_functions(self):
+        for handle, result, expected in (
+            (None, 0, True),
+            (5, 0, True),
+            (5, selfupdate.WAIT_TIMEOUT, False),
+        ):
+            with self.subTest(handle=handle, result=result), mock.patch.object(
+                selfupdate, "IS_WINDOWS", True
+            ), mock.patch.object(selfupdate.ctypes, "WinDLL", create=True) as dll:
+                kernel32 = dll.return_value
+                kernel32.OpenProcess.return_value = handle
+                kernel32.WaitForSingleObject.return_value = result
+                self.assertIs(selfupdate.wait_for_exit(7, 1.5), expected)
+                self.assertEqual(kernel32.CloseHandle.called, handle is not None)
+                if handle:
+                    kernel32.WaitForSingleObject.assert_called_once_with(handle, 1500)
 
 
 if __name__ == "__main__":

@@ -96,6 +96,28 @@ class DownloadManager(Thread):
         self.start()
 
     def run(self) -> None:
+        start_time = time.monotonic()
+
+        try:
+            start_time = self._download_items()
+        finally:
+            # Whatever happens, the workers must not keep yt-dlg running
+            for worker in self._workers:
+                worker.close()
+
+            for worker in self._workers:
+                worker.join()
+
+        self._emit(
+            QueueFinished(
+                successful=sum(worker.successful for worker in self._workers),
+                elapsed=time.monotonic() - start_time,
+                stopped=not self._running,
+            )
+        )
+
+    def _download_items(self) -> float:
+        """Download all the items. Return when the first one was started."""
         if not self.opt_manager.options["disable_update"]:
             self._check_binaries()
 
@@ -110,19 +132,7 @@ class DownloadManager(Thread):
 
             time.sleep(self.WAIT_TIME)
 
-        for worker in self._workers:
-            worker.close()
-
-        for worker in self._workers:
-            worker.join()
-
-        self._emit(
-            QueueFinished(
-                successful=sum(worker.successful for worker in self._workers),
-                elapsed=time.monotonic() - start_time,
-                stopped=not self._running,
-            )
-        )
+        return start_time
 
     def _start_next(self, ffmpeg, js_options: list[str]) -> bool:
         """Download the next item if there is a free worker.
@@ -144,10 +154,7 @@ class DownloadManager(Thread):
                 (worker for worker in self._workers if worker.available()), None
             )
 
-            # The user can pause the item at any moment
-            if worker is not None and self.download_list.change_state(
-                item.object_id, DownloadState.PREPARING, DownloadState.QUEUED
-            ):
+            if worker is not None and self._reserve(item):
                 self._emit(ItemChanged(item.object_id))
                 options = add_js_runtime(item.options, js_options)
 
@@ -157,6 +164,15 @@ class DownloadManager(Thread):
                 worker.download(item, options, get_info_options(item))
 
         return True
+
+    def _reserve(self, item: DownloadItem) -> bool:
+        """Return False if the user has just paused or removed the item."""
+        try:
+            return self.download_list.change_state(
+                item.object_id, DownloadState.PREPARING, DownloadState.QUEUED
+            )
+        except KeyError:
+            return False
 
     def _must_wait(self, item: DownloadItem) -> bool:
         """Return True if the next item must wait for its preview.

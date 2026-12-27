@@ -52,6 +52,7 @@ class ControllerTestCase(unittest.TestCase):
             "AppUpdateThread",
             "install_update",
             "remove_leftovers",
+            "start_update_helper",
         ):
             patcher = mock.patch.object(module, name)
             setattr(self, name, patcher.start())
@@ -137,6 +138,52 @@ class TestAppUpdate(ControllerTestCase):
         self.install_update.side_effect = BinaryError("full disk")
         self.controller.install_app_update()
         self.assertIn("full disk", self.controller.log_manager.log.call_args[0][0])
+
+    def test_restart(self):
+        """The other process installs the new version and opens it."""
+        self.options.options["locale_name"] = "pt_BR"
+        self.send(AppUpdateReady(self.UPDATE))
+        self.controller.request_restart()
+        self.controller.close()
+        self.start_update_helper.assert_not_called()
+        self.assertEqual(self.controller.finish_app_update(), "")
+        self.start_update_helper.assert_called_once_with(self.UPDATE, "pt_BR")
+        self.install_update.assert_not_called()
+
+        # Only once
+        self.assertEqual(self.controller.finish_app_update(), "")
+        self.start_update_helper.assert_called_once()
+        self.install_update.assert_not_called()
+
+    def test_close_without_restart(self):
+        self.send(AppUpdateReady(self.UPDATE))
+        self.controller.close()
+        self.assertEqual(self.controller.finish_app_update(), "")
+        self.start_update_helper.assert_not_called()
+        self.install_update.assert_called_once_with(self.UPDATE)
+
+    def test_restart_without_update(self):
+        self.assertFalse(self.controller.is_app_update_ready)
+        self.controller.request_restart()
+        self.assertEqual(self.controller.finish_app_update(), "")
+        self.start_update_helper.assert_not_called()
+        self.install_update.assert_not_called()
+
+    def test_failed_restart(self):
+        """The new version is installed anyway, the user has to open it."""
+        self.start_update_helper.side_effect = OSError("no memory")
+
+        for error, text in (
+            (None, "could not be opened"),
+            (BinaryError("full disk"), "could not be installed: full disk"),
+        ):
+            with self.subTest(error=error):
+                self.install_update.reset_mock()
+                self.install_update.side_effect = error
+                self.send(AppUpdateReady(self.UPDATE))
+                self.controller.request_restart()
+                self.assertIn(text, self.controller.finish_app_update())
+                self.install_update.assert_called_once_with(self.UPDATE)
 
 
 class TestEvents(ControllerTestCase):

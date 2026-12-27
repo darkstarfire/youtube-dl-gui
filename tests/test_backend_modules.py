@@ -57,6 +57,7 @@ UI_MODULES = (
     "optionsframe",
     "panels",
     "queuepanel",
+    "relauncher",
     "wayland",
     "widgets",
 )

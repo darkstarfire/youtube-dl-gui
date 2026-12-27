@@ -747,3 +747,30 @@ msgstr "Një ndërfaqe grafike për shumë platforma për yt-dlp, e përputhshme
 
 msgid "It may fail on some sites, yt-dlp is recommended"
 msgstr "Mund të dështojë në disa sajte; rekomandohet yt-dlp"
+
+msgid "{0} is ready. Restart now?"
+msgstr "{0} është gati. Të riniset tani?"
+
+msgid "Restart now"
+msgstr "Rinise tani"
+
+msgid "Later"
+msgstr "Më vonë"
+
+msgid "Restart and update"
+msgstr "Rinise dhe përditëso"
+
+msgid "There are downloads in progress. If you restart now they will be stopped,\nand the list of videos will be lost. Restart anyway?"
+msgstr "Ka shkarkime në vazhdim. Nëse e rinisni tani, ato do të ndalen\ndhe lista e videove do të humbasë. Të riniset gjithsesi?"
+
+msgid "The videos of the list that have not been downloaded will be lost.\nRestart anyway?"
+msgstr "Videot e listës që nuk janë shkarkuar do të humbasin.\nTë riniset gjithsesi?"
+
+msgid "The previous yt-dlg is still running"
+msgstr "yt-dlg i mëparshëm është ende në punë"
+
+msgid "{0} could not be installed: {1}\nOpen yt-dlg manually, it is still the previous version."
+msgstr "{0} nuk mund të instalohej: {1}\nHapeni yt-dlg manualisht, është ende versioni i mëparshëm."
+
+msgid "{0} was installed, but it could not be opened.\nOpen it manually: {1}"
+msgstr "{0} u instalua, por nuk mund të hapej.\nHapeni manualisht: {1}"

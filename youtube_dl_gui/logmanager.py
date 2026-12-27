@@ -53,12 +53,6 @@ class LogManager:
         self.handler.setFormatter(logging.Formatter(fmt=fmt))
         self.logger.addHandler(self.handler)
 
-    def log_size(self) -> int:
-        """Return log file size in Bytes."""
-        path = Path(self.log_file)
-
-        return path.stat().st_size if path.exists() else 0
-
     def clear(self) -> None:
         """Clear log file."""
         with open(self.log_file, "w") as log:

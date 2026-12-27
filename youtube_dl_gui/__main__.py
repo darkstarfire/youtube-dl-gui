@@ -28,6 +28,12 @@ if __package__ is None and not hasattr(sys, "frozen"):
     PATH = Path(__file__).resolve().parent
     sys.path.insert(0, str(PATH))
 
-from youtube_dl_gui.app import main  # type: ignore[attr-defined]
+from youtube_dl_gui.selfupdate import FINISH_UPDATE_OPTION
+
+if sys.argv[1:2] == [FINISH_UPDATE_OPTION]:
+    # The app module opens the main window
+    from youtube_dl_gui.relauncher import main
+else:
+    from youtube_dl_gui.app import main  # type: ignore[attr-defined]
 
 sys.exit(main())

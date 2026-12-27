@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import contextlib
 import locale
-import math
 import os
 import subprocess
 import sys
@@ -76,7 +75,7 @@ def get_encoding() -> str:
     try:
         encoding = locale_getpreferredencoding()
         _ = "TEST".encode(encoding)
-    except locale.Error:
+    except (locale.Error, LookupError):
         encoding = "utf-8"
 
     return encoding
@@ -87,8 +86,9 @@ def startfile(file_path: str) -> None:
         os.startfile(file_path)  # type: ignore[attr-defined]
     else:
         # Don't wait for it, and ignore the messages of the desktop
+        command = "open" if sys.platform == "darwin" else "xdg-open"
         subprocess.Popen(
-            ("xdg-open", file_path),
+            (command, file_path),
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
@@ -99,23 +99,13 @@ def startfile(file_path: str) -> None:
 os_startfile = startfile
 
 
-def remove_file(filename: str) -> bool:
-    file_path = Path(filename)
-    if file_path.exists():
-        file_path.unlink()
-        return True
-
-    return False
-
-
 def remove_shortcuts(path: str) -> str:
-    """Return given path after removing the shortcuts."""
-    return path.replace("~", str(Path().home()))
+    """Return the path with the home directory instead of the first "~"."""
+    if path == "~" or path.startswith(("~/", "~\\")):
+        return f"{Path.home()}{path[1:]}"
 
-
-def absolute_path(filename: str) -> str:
-    """Return absolute path to the given file."""
-    return str(Path(filename).resolve())
+    # E.g. the short names of Windows: C:/Users/LONGNA~1
+    return path
 
 
 def open_file(file_path: str) -> bool:
@@ -210,13 +200,17 @@ def shutdown_sys(password=None) -> bool:
 
         if password:
             password = "%s\n" % password
-            cmd = ["sudo", "-S", "/sbin/shutdown", "-h", "now"]
+            # The text of the prompt depends on the language
+            cmd = ["sudo", "-S", "-p", "", "/sbin/shutdown", "-h", "now"]
         else:
             cmd = ["/sbin/shutdown", "-h", "now"]
 
-    shutdown_proc = subprocess.Popen(  # type: ignore[call-overload]
-        cmd, startupinfo=info, **kwargs
-    )
+    try:
+        shutdown_proc = subprocess.Popen(  # type: ignore[call-overload]
+            cmd, startupinfo=info, **kwargs
+        )
+    except OSError:
+        return False  # E.g. sudo is not installed
 
     output = shutdown_proc.communicate(password)[1]
 
@@ -347,15 +341,6 @@ def to_bytes(string: str) -> float:
     return round(value * (KILO_SIZE**exponent), 2)
 
 
-def format_bytes(bytes_: float) -> str:
-    """Format bytes to youtube-dl size output strings."""
-    exponent = 0 if bytes_ == 0.0 else int(math.log(bytes_, KILO_SIZE))
-    suffix = FILESIZE_METRICS[exponent]
-    output_value = bytes_ / (KILO_SIZE**exponent)
-
-    return f"{output_value:.2f}{suffix}"
-
-
 def build_command(
     options_list: list[str], url: str, cli_backend: str = YOUTUBEDL_BIN
 ) -> str:
@@ -422,8 +407,3 @@ def get_default_lang() -> str:
     default_lang, _ = locale_getdefaultlocale()
 
     return default_lang or "en_US"
-
-
-def get_key(string: str, dictionary: dict[str, str], default: str = "") -> str:
-    """Get key from a value in Dictionary. Return default if key doesn't exist"""
-    return next((key for key, value in dictionary.items() if value == string), default)

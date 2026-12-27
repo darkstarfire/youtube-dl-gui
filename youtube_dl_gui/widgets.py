@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Callable
 import wx
 import wx.lib.masked as masked
 
-from .darktheme import DARK_BACKGROUND_COLOUR, DARK_FOREGROUND_COLOUR, dark_mode
+from .darktheme import dark_mode
 from .icons import DIALOG_ICON_SIZE, get_icon
 from .utils import IS_WINDOWS
 
@@ -19,11 +19,6 @@ if TYPE_CHECKING:
     from .models import DownloadItem
 
 _: Callable[[str], str] = wx.GetTranslation
-
-
-def crt_command_event(event: wx.PyEventBinder, event_id: int = 0) -> wx.CommandEvent:
-    """Shortcut to create command events."""
-    return wx.CommandEvent(event.typeId, event_id)
 
 
 def create_information_icon(
@@ -35,272 +30,6 @@ def create_information_icon(
     )
 
 
-# noinspection PyUnresolvedReferences,PyPep8Naming
-class ListBoxWithHeaders(wx.ListBox):
-    """Custom ListBox object that supports 'headers'.
-
-    Attributes:
-        NAME (str): Default name for the name argument of the __init__.
-
-        TEXT_PREFIX (str): Text to add before normal items in order to
-            distinguish them (normal items) from headers.
-
-        EVENTS (list): List with events to overwrite to avoid header selection.
-
-    """
-
-    NAME = "listBoxWithHeaders"
-
-    TEXT_PREFIX = "    "
-
-    EVENTS: list[wx.PyEventBinder] = [
-        wx.EVT_LEFT_DOWN,
-        wx.EVT_LEFT_DCLICK,
-        wx.EVT_RIGHT_DOWN,
-        wx.EVT_RIGHT_DCLICK,
-        wx.EVT_MIDDLE_DOWN,
-        wx.EVT_MIDDLE_DCLICK,
-    ]
-
-    # noinspection PyShadowingBuiltins
-    def __init__(
-        self,
-        parent,
-        id=wx.ID_ANY,
-        pos=wx.DefaultPosition,
-        size=wx.DefaultSize,
-        choices=None,
-        style=0,
-        validator=wx.DefaultValidator,
-        name=NAME,
-    ) -> None:
-        if choices is None:
-            choices = []
-        super().__init__(parent, id, pos, size, choices, style, validator, name)
-        self.__headers: set[str] = set()
-
-        # Ignore all key events i'm bored to handle the header selection
-        self.Bind(wx.EVT_KEY_DOWN, lambda event: None)
-
-        # Make sure that a header is never selected
-        self.Bind(wx.EVT_LISTBOX, self._on_listbox)
-        for _event in self.EVENTS:
-            self.Bind(_event, self._disable_header_selection)
-
-        # Append the items in our own way in order to add the TEXT_PREFIX
-        self.AppendItems(choices)
-
-    def _disable_header_selection(self, event) -> None:
-        """Stop event propagation if the selected item is a header."""
-        row = self.HitTest(event.GetPosition())
-        event_skip = row == wx.NOT_FOUND or self.GetString(row) not in self.__headers
-        event.Skip(event_skip)
-
-    def _on_listbox(self, event) -> None:
-        """Make sure no header is selected."""
-        if event.GetString() in self.__headers:
-            self.Deselect(event.GetSelection())
-        event.Skip()
-
-    def _add_prefix(self, string: str) -> str:
-        return self.TEXT_PREFIX + string
-
-    def _remove_prefix(self, string: str) -> str:
-        if string[: len(self.TEXT_PREFIX)] == self.TEXT_PREFIX:
-            return string[len(self.TEXT_PREFIX) :]
-        return string
-
-    # wx.ListBox methods
-
-    def FindString(self, string: str, **kwargs) -> int:
-        index = super().FindString(string, **kwargs)
-
-        if index == wx.NOT_FOUND:
-            # This time try with prefix
-            index = super().FindString(self._add_prefix(string), **kwargs)
-
-        return index
-
-    def GetStringSelection(self) -> str:
-        return self._remove_prefix(super().GetStringSelection())
-
-    def GetString(self, index: int) -> str:
-        if index < 0 or index >= self.GetCount():
-            # Return empty string based on the wx.ListBox docs
-            # for some reason parent GetString does not handle
-            # invalid indices
-            return ""
-
-        return self._remove_prefix(super().GetString(index))
-
-    def InsertItems(self, items: list[str], pos: int) -> None:
-        items = [self._add_prefix(item) for item in items]
-        super().InsertItems(items, pos)
-
-    def SetSelection(self, index: int) -> None:
-        if self.GetString(index) in self.__headers:
-            self.Deselect(self.GetSelection())
-        else:
-            super().SetSelection(index)
-
-    def SetString(self, index: int, string: str) -> None:
-        old_string = self.GetString(index)
-
-        if old_string in self.__headers and string != old_string:
-            self.__headers.remove(old_string)
-            self.__headers.add(string)
-
-        super().SetString(index, string)
-
-    def SetStringSelection(self, string: str) -> bool:
-        if string in self.__headers:
-            return False
-
-        self.SetSelection(
-            self.FindString(
-                string,
-            )
-        )
-        return True
-
-    # wx.ItemContainer methods
-
-    def AppendItems(self, strings: list[str], with_prefix: bool = True) -> None:
-        if with_prefix:
-            strings = [self._add_prefix(string) for string in strings]
-
-        super().AppendItems(strings)
-
-    def Clear(self) -> None:
-        self.__headers.clear()
-        super().Clear()
-
-    def Delete(self, index: int) -> None:
-        string: str = self.GetString(index)
-
-        if string in self.__headers:
-            self.__headers.remove(string)
-
-        super().Delete(index)
-
-    # Extra methods
-
-    def add_header(self, header_string: str) -> int:
-        self.__headers.add(header_string)
-        return super().Append(header_string)
-
-    def add_item(
-        self,
-        item: str,
-        with_prefix: bool = True,
-        clientData: dict[str, str] | None = None,
-    ) -> None:
-        if with_prefix:
-            item = self._add_prefix(item)
-
-        super().Append(item, clientData)
-
-    def add_items(self, items: list[str], with_prefix: bool = True) -> None:
-        for item in items:
-            self.add_item(item, with_prefix)
-
-
-# noinspection PyPep8Naming
-class ListBoxComboPopup(wx.ComboPopup):
-    """ListBoxWithHeaders as a popup"""
-
-    def __init__(
-        self, parent: wx.ComboCtrl | None = None, darkmode: bool = False
-    ) -> None:
-        super().__init__()
-        self.__parent = parent
-        self.__listbox: ListBoxWithHeaders | None = None
-        self.__dark_mode: bool = darkmode
-        self.value = -1
-
-    def _on_motion(self, event) -> None:
-        row: int = self.__listbox.HitTest(event.GetPosition())
-
-        if row != wx.NOT_FOUND:
-            self.__listbox.SetSelection(row)
-
-            self.curitem = row if self.__listbox.IsSelected(row) else wx.NOT_FOUND
-
-    # noinspection PyUnusedLocal
-    def _on_left_down(self, event) -> None:
-        self.value = self.curitem
-        if self.value >= 0:
-            self.Dismiss()
-
-    # wx.ComboPopup methods
-
-    # noinspection PyAttributeOutsideInit
-    def Init(self) -> None:
-        self.value = self.curitem = -1
-
-    def Create(self, parent: wx.ComboCtrl, **kwargs) -> bool:
-        # Create components
-        self.__listbox = ListBoxWithHeaders(parent, style=wx.LB_SINGLE)
-
-        if self.__dark_mode:
-            self.__listbox.SetBackgroundColour(DARK_BACKGROUND_COLOUR)
-            self.__listbox.SetForegroundColour(DARK_FOREGROUND_COLOUR)
-
-        self.__listbox.Bind(wx.EVT_MOTION, self._on_motion)
-        self.__listbox.Bind(wx.EVT_LEFT_DOWN, self._on_left_down)
-
-        return True
-
-    def GetControl(self) -> ListBoxWithHeaders | None:
-        return self.__listbox
-
-    def AddItem(
-        self,
-        item: str,
-        with_prefix: bool = True,
-        clientData: dict[str, str] | None = None,
-    ) -> None:
-        self.__listbox.add_item(item, with_prefix, clientData)
-
-    def AddItems(self, items: list[str], with_prefix: bool = True) -> None:
-        self.__listbox.add_items(items, with_prefix)
-
-    def GetStringValue(self) -> str:
-        return self.__listbox.GetString(self.value)
-
-    def GetSelection(self) -> int:
-        return self.value
-
-    def SetSelection(self, index: int) -> None:
-        self.__listbox.SetSelection(index)
-
-        if self.__listbox.IsSelected(index):
-            self.value = index
-            self.__parent.SetValue(self.GetStringValue())
-
-    def SetStringSelection(self, string: str) -> None:
-        index: int = self.__listbox.FindString(
-            string,
-        )
-        self.__listbox.SetSelection(index)
-
-        if index != wx.NOT_FOUND and self.__listbox.GetSelection() == index:
-            self.value = index
-            self.SetSelection(self.value)
-
-    def Clear(self) -> None:
-        self.__parent.SetValue("")
-        self.__listbox.Clear()
-
-    def IsListEmpty(self) -> bool:
-        return self.__listbox.GetCount() == 0
-
-    def OnDismiss(self) -> None:
-        if self.value < 0:
-            self.value = 0
-            self.__listbox.SetSelection(self.value)
-
-
 # noinspection PyPep8Naming
 class ExtComboBox(wx.ComboBox):
     def __init__(self, parent, max_items=-1, *args, **kwargs):
@@ -310,56 +39,25 @@ class ExtComboBox(wx.ComboBox):
         self.max_items = max_items
 
     def Append(self, new_value):
-        if self.FindString(new_value) == wx.NOT_FOUND:
+        # Two directories can have names that only differ in the case
+        if self.FindString(new_value, True) == wx.NOT_FOUND:
             super().Append(new_value)
 
             if self.max_items != -1 and self.GetCount() > self.max_items:
                 self.SetItems(self.GetStrings()[1:])
 
     def SetValue(self, new_value):
-        index = self.FindString(new_value)
+        index = self.FindString(new_value, True)
 
         if index == wx.NOT_FOUND:
             self.Append(new_value)
-            index = self.FindString(new_value)
+            index = self.FindString(new_value, True)
 
         self.SetSelection(index)
 
     def LoadMultiple(self, items_list):
         for item in items_list:
             self.Append(item)
-
-
-class DoubleStageButton(wx.Button):
-    def __init__(self, parent, labels, bitmaps, bitmap_pos=wx.TOP, *args, **kwargs):
-        super().__init__(parent, *args, **kwargs)
-
-        assert isinstance(labels, tuple) and isinstance(bitmaps, tuple)
-        assert len(labels) == 2
-        assert len(bitmaps) in {0, 2}
-
-        self.labels = labels
-        self.bitmaps = bitmaps
-        self.bitmap_pos = bitmap_pos
-
-        self._stage = 0
-        self._set_layout()
-
-    def _set_layout(self):
-        self.SetLabel(self.labels[self._stage])
-
-        if len(self.bitmaps):
-            self.SetBitmap(self.bitmaps[self._stage], self.bitmap_pos)
-
-    def change_stage(self):
-        self._stage = 0 if self._stage else 1
-        self._set_layout()
-
-    def set_stage(self, new_stage):
-        assert new_stage in [0, 1]
-
-        self._stage = new_stage
-        self._set_layout()
 
 
 class MessageDialog(wx.Dialog):
@@ -413,89 +111,6 @@ class MessageDialog(wx.Dialog):
 
         width, height = self.panel.GetBestSize()
         self.SetSize((width, int(height * 1.8)))
-
-        # Set Dark Theme
-        dark_mode(self.panel, self._dark_mode)
-
-        self.Center()
-
-    def _on_close(self, event):
-        self.EndModal(event.GetEventObject().GetId())
-
-
-class ButtonsChoiceDialog(wx.Dialog):
-    STYLE = (
-        wx.DEFAULT_DIALOG_STYLE
-        if IS_WINDOWS
-        else wx.DEFAULT_DIALOG_STYLE | wx.MAXIMIZE_BOX
-    )
-
-    def __init__(self, parent, choices, message, title, _dark_mode=False):
-        super().__init__(parent, wx.ID_ANY, title, style=self.STYLE)
-        self._dark_mode = _dark_mode
-
-        self.buttons: dict[str, wx.Button] = {}
-
-        # Create components
-        self.panel = wx.Panel(self)
-
-        info_icon = create_information_icon(self.panel, _dark_mode)
-        msg_text = wx.StaticText(self.panel, wx.ID_ANY, message)
-
-        self.buttons["cancel"] = wx.Button(self.panel, wx.ID_CANCEL, _("Cancel"))
-
-        for index, label in enumerate(choices):
-            key: str = str(index + 1)
-            self.buttons[key] = wx.Button(self.panel, int(key), label)
-
-        # Get the maximum button width & height
-        max_width = max_height = -1
-
-        for button in self.buttons.values():
-            button_width, button_height = button.GetSize()
-
-            if button_width > max_width:
-                max_width = button_width
-
-            if button_height > max_height:
-                max_height = button_height
-
-        max_width += 10
-
-        # Set buttons width & bind events
-        for button in self.buttons.values():
-            if button != self.buttons["cancel"]:
-                button.SetMinSize((max_width, max_height))
-            else:
-                # On Cancel button change only the height
-                button.SetMinSize((-1, max_height))
-
-            button.Bind(wx.EVT_BUTTON, self._on_close)
-
-        # Set sizers
-        vertical_sizer = wx.BoxSizer(wx.VERTICAL)
-
-        message_sizer = wx.BoxSizer(wx.HORIZONTAL)
-        message_sizer.Add(info_icon)
-        message_sizer.AddSpacer(10)
-        message_sizer.Add(msg_text, flag=wx.EXPAND | wx.TOP | wx.BOTTOM, border=5)
-
-        vertical_sizer.Add(message_sizer, 1, wx.ALL, border=10)
-
-        buttons_sizer = wx.BoxSizer(wx.HORIZONTAL)
-
-        for button in (self.buttons["1"], self.buttons["2"]):
-            buttons_sizer.Add(button)
-            buttons_sizer.AddSpacer(5)
-
-        buttons_sizer.AddSpacer(1)
-        buttons_sizer.Add(self.buttons["cancel"])
-        vertical_sizer.Add(buttons_sizer, flag=wx.EXPAND | wx.ALL, border=10)
-
-        self.panel.SetSizer(vertical_sizer)
-
-        width, height = self.panel.GetBestSize()
-        self.SetSize((width, int(height * 1.5)))
 
         # Set Dark Theme
         dark_mode(self.panel, self._dark_mode)

@@ -12,6 +12,7 @@ sys.path.insert(0, str(PATH.parent))
 
 from tests.test_binaries import FakeResponse, TempDirTestCase
 from youtube_dl_gui import binaries, updatemanager
+from youtube_dl_gui.events import UpdateFailed, UpdateFinished
 from youtube_dl_gui.updatemanager import UpdateThread
 from youtube_dl_gui.utils import YOUTUBEDL_BIN, YTDLP_BIN
 
@@ -68,6 +69,17 @@ class TestUpdateThread(TempDirTestCase):
             ).encode(),
             "https://site/backend": self.NEW,
         }
+
+    def test_unexpected_answers(self):
+        """Without the last event it's not possible to download anything."""
+        (url,) = ["https://api.github.com/repos/yt-dlp/yt-dlp/releases/latest"]
+        for answer in (b"[]", b"{}", b"1", b'{"assets": [1]}', b"<html>", b"\xff"):
+            with self.subTest(answer=answer):
+                self.events.clear()
+                self.responses = {url: answer}
+                self.update()
+                self.assertIsInstance(self.events[-2], UpdateFailed)
+                self.assertEqual(self.events[-1], UpdateFinished())
 
     def update(self, **kwargs) -> UpdateThread:
         thread = UpdateThread(

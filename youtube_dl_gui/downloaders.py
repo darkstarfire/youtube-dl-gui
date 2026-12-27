@@ -297,7 +297,13 @@ class YoutubeDLDownloader:
 
         if self._proc is not None:
             self._stderr_reader.attach_filedescriptor(self._proc.stderr)
-            self._read_stdout(self._proc)
+
+            try:
+                self._read_stdout(self._proc)
+            except Exception:
+                self._discard_process(self._proc)
+                raise
+
             self._proc.wait()
             self._stderr_reader.wait_until_read(self.STDERR_TIMEOUT)
 
@@ -333,6 +339,15 @@ class YoutubeDLDownloader:
                     update = self.adapter.parse(stdout)
                     self._check_result(update)
                     self._hook_data(update)
+
+    def _discard_process(self, proc: subprocess.Popen) -> None:
+        """Kill a process that nobody is going to read."""
+        kill_process(proc)
+        proc.wait()
+        # The next download must not have the errors of this one
+        self._stderr_reader.wait_until_read(self.STDERR_TIMEOUT)
+        self._process_stderr()
+        self._proc = None
 
     def _process_stderr(self) -> None:
         """Log the stderr and keep the message that describes the problem."""
@@ -513,7 +528,8 @@ class YoutubeDLDownloader:
         try:
             self._proc = subprocess.Popen(cmd, startupinfo=info, **kwargs)  # type: ignore
         except (ValueError, OSError) as error:
-            self._log(f"Failed to start process: {cmd}")
+            # The arguments can have passwords
+            self._log(f"Failed to start process: {cmd[0]}")
             self._log(str(error))
             self._error_message = Message(_("Failed to start CLI Backend: {0}"), error)
             self._set_returncode(self.ERROR)
@@ -595,7 +611,7 @@ def extract_data(stdout: str) -> dict[str, str]:
 
         # Get progress info
         if "%" in stdout_list[1]:
-            if "of" not in stdout_list[2:3]:
+            if "of" not in stdout_list[2:3] or len(stdout_list) < 4:
                 # The CLI Backend does not know the filesize
                 data_dictionary["percent"] = stdout_list[1]
             elif stdout_list[1] == "100%":
@@ -606,8 +622,10 @@ def extract_data(stdout: str) -> dict[str, str]:
             else:
                 data_dictionary["percent"] = stdout_list[1]
                 data_dictionary["filesize"] = stdout_list[3]
-                data_dictionary["speed"] = stdout_list[5]
-                data_dictionary["eta"] = stdout_list[7]
+
+                if len(stdout_list) > 7:
+                    data_dictionary["speed"] = stdout_list[5]
+                    data_dictionary["eta"] = stdout_list[7]
 
         # Get playlist info
         playlist_item = PLAYLIST_ITEM_RE.match(stdout)
@@ -636,12 +654,14 @@ def extract_data(stdout: str) -> dict[str, str]:
         data_dictionary["status"] = "Downloading"
 
         if len(stdout_list) == 7:
-            segment_no = float(stdout_list[6])
-            current_segment = float(stdout_list[4])
+            # Other messages can have the same number of words
+            with contextlib.suppress(ValueError, ZeroDivisionError):
+                segment_no = float(stdout_list[6])
+                current_segment = float(stdout_list[4])
 
-            # Get the percentage
-            percent = f"{current_segment / segment_no * 100:.1f}%"
-            data_dictionary["percent"] = percent
+                # Get the percentage
+                percent = f"{current_segment / segment_no * 100:.1f}%"
+                data_dictionary["percent"] = percent
 
     elif stdout_list[0] in POST_PROCESSOR_TAGS:
         data_dictionary["status"] = "Post Processing"

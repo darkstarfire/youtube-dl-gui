@@ -68,11 +68,9 @@ class UpdateThread(Thread):
     FFmpeg is never downloaded without install_ffmpeg or reinstall_ffmpeg.
 
     Attributes:
-        LATEST_YOUTUBE_DL (str): URL with the latest youtube-dl binary.
-
         GITHUB_API (str): URL GitHub API v3
 
-        LATEST_YOUTUBE_DL_API (str): See `LATEST_YOUTUBE_DL` attribute
+        LATEST_YOUTUBE_DL_API (str): URL of the latest release of youtube-dl
 
     Args:
         opt_manager (optionsmanager.OptionsManager): Options manager
@@ -98,9 +96,8 @@ class UpdateThread(Thread):
 
     """
 
-    # The last stable release of youtube-dl is from 2021, the fixes are only here
-    LATEST_YOUTUBE_DL: str = "https://github.com/ytdl-org/ytdl-nightly/releases/"
     GITHUB_API: str = GITHUB_API
+    # The last stable release of youtube-dl is from 2021, the fixes are only here
     LATEST_YOUTUBE_DL_API: str = (
         GITHUB_API + "repos/ytdl-org/ytdl-nightly/releases/latest"
     )
@@ -132,7 +129,6 @@ class UpdateThread(Thread):
         self._cancelled = threading.Event()
 
         if self.cli_backend == YTDLP_BIN:
-            self.LATEST_YOUTUBE_DL = "https://github.com/yt-dlp/yt-dlp/releases/"
             self.LATEST_YOUTUBE_DL_API = (
                 f"{self.GITHUB_API}repos/yt-dlp/yt-dlp/releases/latest"
             )
@@ -183,8 +179,16 @@ class UpdateThread(Thread):
         return find_ffmpeg(self.opt_manager.options.get("ffmpeg_path", "")) is None
 
     def run(self) -> None:
-        # Errors caused by unexpected data are ValueError or KeyError
-        errors = (BinaryError, OSError, ValueError, KeyError)
+        # The last ones are caused by unexpected data. Without the UpdateFinished event
+        # it's not possible to download anything else
+        errors = (
+            BinaryError,
+            OSError,
+            ValueError,
+            KeyError,
+            TypeError,
+            AttributeError,
+        )
         success = True
 
         if self.update_backend:

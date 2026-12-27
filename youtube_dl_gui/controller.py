@@ -43,10 +43,14 @@ from .preview import PreviewLoader, get_reuse_key
 from .selfupdate import (
     AppUpdateThread,
     ReleaseChecker,
+    get_install_error,
+    get_open_error,
     install_update,
     remove_leftovers,
+    start_update_helper,
 )
 from .updatemanager import RequirementsThread, UpdateThread
+from .utils import remove_shortcuts
 
 if TYPE_CHECKING:
     from .logmanager import LogManager
@@ -88,6 +92,8 @@ class QueueController:
         self._app_update_thread: AppUpdateThread | None = None
         # Installed when yt-dlg is closed
         self._app_update: StagedUpdate | None = None
+        # Open the new version after installing it
+        self._must_restart = False
         self._preview_loader = PreviewLoader(self.emit)
         self._object_ids = count(1)
         # Active items that will be removed when their process ends
@@ -225,7 +231,7 @@ class QueueController:
                 continue
 
             item.state = DownloadState.READY
-            item.path = options["save_path"]
+            item.path = remove_shortcuts(options["save_path"])
             self.downloads.insert(item)
             added.append(item.object_id)
 
@@ -249,7 +255,7 @@ class QueueController:
 
         item.default_options = self._options_parser.parse(options)
         item.options = [*item.default_options, *item.options[len(old) :]]
-        item.path = options["save_path"]
+        item.path = remove_shortcuts(options["save_path"])
         item.reuse_key = get_reuse_key(options)
 
     def start(
@@ -540,23 +546,66 @@ class QueueController:
         if self.can_update_app:
             self._app_update_thread = AppUpdateThread(self.emit)
 
-    def install_app_update(self) -> None:
-        """Replace yt-dlg if there is a new version ready.
+    @property
+    def is_app_update_ready(self) -> bool:
+        """True if there is a new version to install when yt-dlg is closed."""
+        return self._app_update is not None
+
+    def request_restart(self) -> None:
+        """Open the new version after closing yt-dlg, see finish_app_update()."""
+        self._must_restart = self.is_app_update_ready
+
+    def finish_app_update(self) -> str:
+        """Install the new version if it's ready, and open it if the user wants.
 
         Call it after close(), when nothing else has to be imported.
 
+        Returns:
+            Message for the user if yt-dlg can't be opened again, or an empty string.
+
         """
+        update, must_restart = self._app_update, self._must_restart
+        self._must_restart = False
+
+        if update is None or not must_restart:
+            self.install_app_update()
+            return ""
+
+        try:
+            start_update_helper(update, self.opt_manager.options["locale_name"])
+        except OSError as error:
+            self._log(f"Failed to restart yt-dlg: {error}")
+        else:
+            # It belongs to the other process
+            self._app_update = None
+            return ""
+
+        install_error = self.install_app_update()
+
+        if install_error is None:
+            return get_open_error(update).message
+
+        return get_install_error(update, install_error).message
+
+    def install_app_update(self) -> Exception | None:
+        """Replace yt-dlg if there is a new version ready. Return the error."""
         update, self._app_update = self._app_update, None
 
         if update is None:
-            return
+            return None
 
         try:
             install_update(update)
         except (BinaryError, OSError) as error:
             # There is no window to show it, yt-dlg will notify the version again
-            if self.log_manager is not None:
-                self.log_manager.log(f"Failed to install yt-dlg: {error}")
+            self._log(f"Failed to install yt-dlg: {error}")
+            return error
+
+        return None
+
+    def _log(self, message: str) -> None:
+        if self.log_manager is not None:
+            self.log_manager.log(message)
 
     def close(self) -> None:
         """Stop all the threads."""

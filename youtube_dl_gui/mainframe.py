@@ -52,6 +52,7 @@ from .utils import (
     get_icon_file,
     get_time,
     open_file,
+    remove_shortcuts,
     shutdown_sys,
 )
 from .widgets import ClipDialog, LogGUI, MessageDialog, ShutdownDialog
@@ -109,6 +110,8 @@ class MainFrame(wx.Frame):
         # New version of yt-dlg, and if its notice has not been closed yet
         self._release: ReleaseFound | None = None
         self._is_release_unread = False
+        # Name and version of the update that is ready, until the user answers
+        self._ready_update = ""
         # Open dialog, it shows the updates that the user starts from it
         self._preferences: PreferencesDialog | None = None
 
@@ -321,10 +324,10 @@ class MainFrame(wx.Frame):
 
     def _open_path(self) -> None:
         if self._create_save_path():
-            open_file(self.opt_manager.options["save_path"])
+            open_file(remove_shortcuts(self.opt_manager.options["save_path"]))
 
     def _create_save_path(self) -> bool:
-        path = self.opt_manager.options["save_path"]
+        path = remove_shortcuts(self.opt_manager.options["save_path"])
 
         try:
             os.makedirs(path, exist_ok=True)
@@ -638,7 +641,9 @@ class MainFrame(wx.Frame):
             self.install_deno,
             can_update and is_deno_useful(runtime),
         )
-        if self._release is not None and self._release.can_install:
+        if self.controller.is_app_update_ready:
+            self._append(menu, _("Restart and update"), self._restart)
+        elif self._release is not None and self._release.can_install:
             self._append(
                 menu,
                 _("Update {0}").format(__appname__),
@@ -774,14 +779,8 @@ class MainFrame(wx.Frame):
             self._show_release()
         elif isinstance(event, AppUpdateReady):
             self._message = ""
-            self._show_notice(
-                "app",
-                _("{0} will be installed when you close the window").format(
-                    f"{__appname__} {event.update.version}"
-                ),
-                wx.ICON_INFORMATION,
-                (_("Close"), self._close_notice),
-            )
+            self._ready_update = f"{__appname__} {event.update.version}"
+            self._show_app_update()
 
         self._update_actions()
 
@@ -880,6 +879,9 @@ class MainFrame(wx.Frame):
 
     def _show_optional_notices(self) -> None:
         """Show the next notice, if there is not another one."""
+        if self._ready_update and not self._notice:
+            self._show_app_update()
+
         self._show_js_runtime()
         self._show_release()
 
@@ -959,6 +961,53 @@ class MainFrame(wx.Frame):
         self._is_release_unread = False
         self._dismiss_notice()
         self.controller.update_app()
+
+    def _show_app_update(self) -> None:
+        """Ask when to install the new version, it's already downloaded."""
+        self._show_notice(
+            "app",
+            _("{0} is ready. Restart now?").format(self._ready_update),
+            wx.ICON_INFORMATION,
+            (_("Restart now"), self._restart),
+            (_("Later"), self._postpone_restart),
+        )
+
+    def _postpone_restart(self) -> None:
+        """The new version is installed when the user closes the window."""
+        name, self._ready_update = self._ready_update, ""
+        self._close_notice()
+        self._set_message(
+            _("{0} will be installed when you close the window").format(name)
+        )
+
+    def _restart(self) -> None:
+        """Close yt-dlg, install the new version and open it."""
+        if self.controller.is_updating:
+            self._set_message(
+                _("Download in progress. Please wait for all downloads to complete")
+            )
+        elif self._confirm_restart():
+            self.controller.request_restart()
+            self.close()
+
+    def _confirm_restart(self) -> bool:
+        """Warn the user if there are videos that will be lost."""
+        items = self.controller.downloads.get_items()
+
+        if self.controller.is_running:
+            message = _(
+                "There are downloads in progress. If you restart now they will be stopped,\n"
+                "and the list of videos will be lost. Restart anyway?"
+            )
+        elif any(not item.state.is_finished for item in items):
+            message = _(
+                "The videos of the list that have not been downloaded will be lost.\n"
+                "Restart anyway?"
+            )
+        else:
+            return True
+
+        return self._confirm(message, _("Restart"))
 
     @staticmethod
     def _open_ffmpeg_help() -> None:

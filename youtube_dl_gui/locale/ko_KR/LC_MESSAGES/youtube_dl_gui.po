@@ -742,3 +742,30 @@ msgstr "yt-dlp를 위한 크로스 플랫폼 GUI로, youtube-dl과도 호환되�
 
 msgid "It may fail on some sites, yt-dlp is recommended"
 msgstr "일부 사이트에서 실패할 수 있으며, yt-dlp를 권장합니다"
+
+msgid "{0} is ready. Restart now?"
+msgstr "{0} 준비가 완료되었습니다. 지금 다시 시작할까요?"
+
+msgid "Restart now"
+msgstr "지금 다시 시작"
+
+msgid "Later"
+msgstr "나중에"
+
+msgid "Restart and update"
+msgstr "다시 시작하고 업데이트"
+
+msgid "There are downloads in progress. If you restart now they will be stopped,\nand the list of videos will be lost. Restart anyway?"
+msgstr "다운로드가 진행 중입니다. 지금 다시 시작하면 중지되고\n동영상 목록이 사라집니다. 그래도 다시 시작할까요?"
+
+msgid "The videos of the list that have not been downloaded will be lost.\nRestart anyway?"
+msgstr "목록에서 아직 다운로드하지 않은 동영상이 사라집니다.\n그래도 다시 시작할까요?"
+
+msgid "The previous yt-dlg is still running"
+msgstr "이전 yt-dlg가 아직 실행 중입니다"
+
+msgid "{0} could not be installed: {1}\nOpen yt-dlg manually, it is still the previous version."
+msgstr "{0}을(를) 설치할 수 없습니다: {1}\nyt-dlg를 직접 여세요. 아직 이전 버전입니다."
+
+msgid "{0} was installed, but it could not be opened.\nOpen it manually: {1}"
+msgstr "{0}이(가) 설치되었지만 열 수 없습니다.\n직접 여세요: {1}"

@@ -1309,3 +1309,30 @@ msgstr "Deno installieren"
 
 msgid "No JavaScript runtime: YouTube may fail"
 msgstr "Ohne JavaScript-Laufzeit: YouTube kann scheitern"
+
+msgid "{0} is ready. Restart now?"
+msgstr "{0} ist bereit. Jetzt neu starten?"
+
+msgid "Restart now"
+msgstr "Jetzt neu starten"
+
+msgid "Later"
+msgstr "Später"
+
+msgid "Restart and update"
+msgstr "Neu starten und aktualisieren"
+
+msgid "There are downloads in progress. If you restart now they will be stopped,\nand the list of videos will be lost. Restart anyway?"
+msgstr "Es laufen noch Downloads. Bei einem Neustart werden sie abgebrochen\nund die Videoliste geht verloren. Trotzdem neu starten?"
+
+msgid "The videos of the list that have not been downloaded will be lost.\nRestart anyway?"
+msgstr "Die noch nicht heruntergeladenen Videos der Liste gehen verloren.\nTrotzdem neu starten?"
+
+msgid "The previous yt-dlg is still running"
+msgstr "Das vorherige yt-dlg läuft noch"
+
+msgid "{0} could not be installed: {1}\nOpen yt-dlg manually, it is still the previous version."
+msgstr "{0} konnte nicht installiert werden: {1}\nÖffnen Sie yt-dlg manuell, es ist noch die vorherige Version."
+
+msgid "{0} was installed, but it could not be opened.\nOpen it manually: {1}"
+msgstr "{0} wurde installiert, konnte aber nicht geöffnet werden.\nÖffnen Sie es manuell: {1}"

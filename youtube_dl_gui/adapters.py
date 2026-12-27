@@ -108,7 +108,8 @@ class YtdlpAdapter(BackendAdapter):
         if progress.get("status") == "finished":
             percent = 100.0
         elif filesize:
-            percent = min(progress.get("downloaded_bytes", 0) * 100 / filesize, 100.0)
+            downloaded = progress.get("downloaded_bytes") or 0
+            percent = min(downloaded * 100 / filesize, 100.0)
 
         eta = progress.get("eta")
 

@@ -1310,3 +1310,30 @@ msgstr "Установить Deno"
 
 msgid "No JavaScript runtime: YouTube may fail"
 msgstr "Нет среды JavaScript: возможны ошибки YouTube"
+
+msgid "{0} is ready. Restart now?"
+msgstr "{0} готов. Перезапустить сейчас?"
+
+msgid "Restart now"
+msgstr "Перезапустить"
+
+msgid "Later"
+msgstr "Позже"
+
+msgid "Restart and update"
+msgstr "Перезапустить и обновить"
+
+msgid "There are downloads in progress. If you restart now they will be stopped,\nand the list of videos will be lost. Restart anyway?"
+msgstr "Выполняются загрузки. При перезапуске они будут остановлены,\nа список видео будет потерян. Всё равно перезапустить?"
+
+msgid "The videos of the list that have not been downloaded will be lost.\nRestart anyway?"
+msgstr "Ещё не загруженные видео из списка будут потеряны.\nВсё равно перезапустить?"
+
+msgid "The previous yt-dlg is still running"
+msgstr "Предыдущий yt-dlg ещё работает"
+
+msgid "{0} could not be installed: {1}\nOpen yt-dlg manually, it is still the previous version."
+msgstr "Не удалось установить {0}: {1}\nОткройте yt-dlg вручную, это всё ещё предыдущая версия."
+
+msgid "{0} was installed, but it could not be opened.\nOpen it manually: {1}"
+msgstr "{0} установлен, но его не удалось открыть.\nОткройте его вручную: {1}"

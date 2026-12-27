@@ -746,3 +746,30 @@ msgstr "Wieloplatformowy interfejs graficzny dla yt-dlp, zgodny również z yout
 
 msgid "It may fail on some sites, yt-dlp is recommended"
 msgstr "Może nie działać na niektórych stronach; zalecany jest yt-dlp"
+
+msgid "{0} is ready. Restart now?"
+msgstr "{0} jest gotowy. Uruchomić ponownie teraz?"
+
+msgid "Restart now"
+msgstr "Uruchom ponownie teraz"
+
+msgid "Later"
+msgstr "Później"
+
+msgid "Restart and update"
+msgstr "Uruchom ponownie i zaktualizuj"
+
+msgid "There are downloads in progress. If you restart now they will be stopped,\nand the list of videos will be lost. Restart anyway?"
+msgstr "Trwa pobieranie. Ponowne uruchomienie zatrzyma je,\na lista filmów zostanie utracona. Uruchomić ponownie mimo to?"
+
+msgid "The videos of the list that have not been downloaded will be lost.\nRestart anyway?"
+msgstr "Niepobrane filmy z listy zostaną utracone.\nUruchomić ponownie mimo to?"
+
+msgid "The previous yt-dlg is still running"
+msgstr "Poprzedni yt-dlg nadal działa"
+
+msgid "{0} could not be installed: {1}\nOpen yt-dlg manually, it is still the previous version."
+msgstr "Nie udało się zainstalować {0}: {1}\nOtwórz yt-dlg ręcznie, to nadal poprzednia wersja."
+
+msgid "{0} was installed, but it could not be opened.\nOpen it manually: {1}"
+msgstr "{0} został zainstalowany, ale nie udało się go otworzyć.\nOtwórz go ręcznie: {1}"

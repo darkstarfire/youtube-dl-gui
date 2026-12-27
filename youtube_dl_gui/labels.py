@@ -18,7 +18,9 @@ def translate(message: str) -> str:
         return message
 
     text = _(message.text)
-    return text.format(*message.values) if message.values else text
+    # A value can be the message of other error
+    values = [translate(value) for value in message.values]
+    return text.format(*values) if values else text
 
 
 def get_state_label(state: DownloadState) -> str:

@@ -415,11 +415,6 @@ class DownloadList:
         return self._items_dict.get(object_id)
 
     @synchronized(_SYNC_LOCK)
-    def has_item(self, object_id: int) -> bool:
-        """Returns True if the given object_id is in the list else False."""
-        return object_id in self._items_dict
-
-    @synchronized(_SYNC_LOCK)
     def get_items(self) -> list[DownloadItem]:
         """Returns a list with all the items."""
         return [self._items_dict[object_id] for object_id in self._items_list]
