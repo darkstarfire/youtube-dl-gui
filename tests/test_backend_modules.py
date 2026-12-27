@@ -26,6 +26,7 @@ for module in sys.argv[2:]:
 BACKEND_MODULES = (
     "adapters",
     "binaries",
+    "changelog",
     "downloaders",
     "downloadmanager",
     "events",
@@ -48,6 +49,7 @@ BACKEND_MODULES = (
 UI_MODULES = (
     "aboutdialog",
     "app",
+    "contrast",
     "controller",
     "darktheme",
     "flagart",

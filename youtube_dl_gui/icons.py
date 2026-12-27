@@ -1,11 +1,12 @@
 """yt-dlg module that draws all the icons of the user interface.
 
 The icons are SVG images written in this module, so they don't depend on the icon
-theme of the system. There are two kinds:
+theme of the system. There are three kinds:
 
-    * Lines with a contrasting colour, for the buttons.
+    * Lines for the buttons, with the colour of their text.
     * Filled circles with a symbol, for the states and the dialogs. The symbol is
       also visible over the background of a selected row.
+    * The icon of yt-dlg.
 
 """
 from __future__ import annotations
@@ -19,6 +20,10 @@ from .models import DownloadItem, DownloadResult, DownloadState
 ICON_SIZE = 18
 STATUS_ICON_SIZE = 16
 DIALOG_ICON_SIZE = 32
+NOTICE_ICON_SIZE = 20
+ABOUT_ICON_SIZE = 48
+# In pixels, the system selects one for the window, the task bar...
+APP_ICON_SIZES = (16, 24, 32, 48, 64, 128, 256)
 
 SUN, MOON = "sun", "moon"
 
@@ -106,15 +111,66 @@ CIRCLE_ICONS = {
 }
 
 
+# The same drawing of the PNG and ICO files, those ones are only for the installers
+APP_ICON = (
+    '<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" '
+    'viewBox="0 0 256 256"><defs>'
+    '<linearGradient id="a" x1="0" y1="31" x2="0" y2="225" '
+    'gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#e53439"/>'
+    '<stop offset="1" stop-color="#aa2623"/></linearGradient>'
+    '<linearGradient id="b" x1="0" y1="80" x2="0" y2="181" '
+    'gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#ffffff"/>'
+    '<stop offset="1" stop-color="#cfdee7"/></linearGradient></defs>'
+    '<path fill="url(#a)" d="M128 31C160 31 190 34 211 40 224 44 230 50 234 60 '
+    "239 80 242 104 242 128 242 152 239 176 234 196 230 206 224 212 211 216 "
+    "190 222 160 225 128 225 96 225 66 222 45 216 32 212 26 206 22 196 "
+    "17 176 14 152 14 128 14 104 17 80 22 60 26 50 32 44 45 40 "
+    '66 34 96 31 128 31z"/>'
+    '<path fill="url(#b)" d="M96 80h64v48h27l-59 53-59-53h27z"/></svg>'
+)
+
+
+def get_app_icon(size: int) -> wx.BitmapBundle:
+    """Return the icon of yt-dlg."""
+    return wx.BitmapBundle.FromSVG(APP_ICON.encode(), wx.Size(size, size))
+
+
+def get_app_icons() -> wx.IconBundle:
+    """Return the icon of yt-dlg with all the sizes that the systems use."""
+    bundle = get_app_icon(ABOUT_ICON_SIZE)
+    icons = wx.IconBundle()
+
+    for size in APP_ICON_SIZES:
+        icons.AddIcon(wx.Icon(bundle.GetBitmap(wx.Size(size, size))))
+
+    return icons
+
+
 def get_icon(
-    name: str, dark: bool | None = None, size: int | None = None
+    name: str,
+    dark: bool | None = None,
+    size: int | None = None,
+    colour: wx.Colour | None = None,
 ) -> wx.BitmapBundle:
-    """Return the icon for the given theme, or for the current one."""
+    """Return the icon for the given theme, or for the current one.
+
+    Args:
+        name (str): One of the LINE_ICONS or the CIRCLE_ICONS.
+
+        dark (bool | None): True for the dark theme.
+
+        size (int | None): Size in DIP, there is a default one.
+
+        colour (wx.Colour | None): Colour of the lines of the LINE_ICONS.
+
+    """
     index = int(is_dark() if dark is None else dark)
 
     if name in LINE_ICONS:
         line, width, shapes = LINE_COLOURS[index], 1.8, LINE_ICONS[name]
         size = size or ICON_SIZE
+        if colour is not None:
+            line = colour.GetAsString(wx.C2S_HTML_SYNTAX)
     else:
         colours, symbol = CIRCLE_ICONS[name]
         line, width, size = SYMBOL_COLOURS[index], 2.2, size or STATUS_ICON_SIZE

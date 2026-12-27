@@ -8,7 +8,7 @@ import wx
 import wx.adv
 import wx.dataview as dv
 
-from .darktheme import can_change_theme, dark_mode, is_dark
+from .darktheme import Button, can_change_theme, dark_mode, is_dark
 from .events import (
     Component,
     Event,
@@ -146,7 +146,7 @@ class Page(wx.ScrolledWindow):
         self._sizer.Add(row, 0, wx.TOP, self.FromDIP(MEDIUM))
 
     def create_button(self, label: str, handler: Callable[[], Any]) -> wx.Button:
-        button = wx.Button(
+        button = Button(
             self, label=label, style=wx.BU_EXACTFIT if label == "..." else 0
         )
         button.Bind(wx.EVT_BUTTON, lambda _event: handler())
@@ -702,17 +702,17 @@ class PreferencesDialog(wx.Dialog):
         self.categories.Bind(dv.EVT_DATAVIEW_SELECTION_CHANGED, self._on_category)
         self.categories.SetFocus()
 
-        reset_button = wx.Button(self, label=_("Restore defaults"))
+        reset_button = Button(self, label=_("Restore defaults"))
         reset_button.SetToolTip(_("Restore the options of this page"))
         reset_button.Bind(wx.EVT_BUTTON, self._on_reset)
         # Don't use the stock labels, they follow the language of the system
-        ok_button = wx.Button(self, wx.ID_OK, _("OK"))
+        ok_button = Button(self, wx.ID_OK, _("OK"))
         ok_button.SetDefault()
         ok_button.Bind(wx.EVT_BUTTON, lambda _event: self.accept())
 
         dialog_buttons = wx.StdDialogButtonSizer()
         dialog_buttons.AddButton(ok_button)
-        dialog_buttons.AddButton(wx.Button(self, wx.ID_CANCEL, _("Cancel")))
+        dialog_buttons.AddButton(Button(self, wx.ID_CANCEL, _("Cancel")))
         dialog_buttons.Realize()
 
         buttons = wx.BoxSizer(wx.HORIZONTAL)

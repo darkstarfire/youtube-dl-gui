@@ -1358,3 +1358,9 @@ msgstr "No se pudo instalar {0}: {1}\nAbra yt-dlg manualmente, sigue siendo la v
 
 msgid "{0} was installed, but it could not be opened.\nOpen it manually: {1}"
 msgstr "{0} se instaló, pero no se pudo abrir.\nÁbralo manualmente: {1}"
+
+msgid "What's new"
+msgstr "Novedades"
+
+msgid "The list of changes is not available here. You can read it on the page of the project."
+msgstr "La lista de cambios no está disponible aquí. Puede leerla en la página del proyecto."

@@ -286,46 +286,6 @@ def get_locale_file() -> str | None:
     )
 
 
-# noinspection PyPep8Naming
-def get_icon_file() -> str | None:
-    """Search for yt_dlg app icon.
-
-    Returns:
-        The path to yt_dlg icon file if exists, else returns None.
-
-    """
-    pixmaps_dir = get_pixmaps_dir()
-
-    if pixmaps_dir:
-        ICON_NAME = "youtube-dl-gui.png"
-
-        icon_file = Path(pixmaps_dir) / Path(ICON_NAME)
-
-        if icon_file.exists():
-            return str(icon_file)
-
-    return None
-
-
-# noinspection PyPep8Naming
-def get_pixmaps_dir() -> str | None:
-    """Return absolute path to the pixmaps icons folder.
-
-    Note:
-        Paths we search: __main__ dir, library dir
-
-    """
-    SEARCH_DIRS = get_search_dirs("data")
-
-    for directory in SEARCH_DIRS:
-        pixmaps_dir = directory / Path("pixmaps")
-
-        if pixmaps_dir.is_dir():
-            return str(pixmaps_dir)
-
-    return None
-
-
 def to_bytes(string: str) -> float:
     """Convert given youtube-dl size string to bytes."""
     value = 0.0

@@ -45,6 +45,7 @@ import importlib
 import logging
 import os
 import re
+import shutil
 import subprocess
 import sys
 from collections import defaultdict
@@ -110,7 +111,7 @@ logger.setLevel(logging.INFO)
 
 # noinspection PyAttributeOutsideInit,PyArgumentList
 class BuildTranslations(Command):
-    description = "Build the translation files"
+    description = "Build the translation files and copy the ChangeLog"
     user_options = []
 
     def initialize_options(self):
@@ -131,6 +132,12 @@ class BuildTranslations(Command):
         po_file = ""
 
         try:
+            # The About window shows it
+            shutil.copyfile(
+                "ChangeLog",
+                os.path.join(youtube_dl_gui.__packagename__, "data", "ChangeLog"),
+            )
+
             for po_file in glob.glob(self.search_pattern):
                 mo_file = po_file.replace(".po", ".mo")
                 po = polib.pofile(po_file)
@@ -267,6 +274,7 @@ cmdclass = {
 # Add icons (*.png) & i18n files
 package_data = {
     youtube_dl_gui.__packagename__: [
+        "data/ChangeLog",
         "data/pixmaps/*.png",
         "locale/*/LC_MESSAGES/*.mo",
     ]

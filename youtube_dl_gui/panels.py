@@ -10,7 +10,9 @@ from typing import Any, Callable
 
 import wx
 
-from .icons import MOON, SUN, get_icon
+from .contrast import blend, ensure_contrast
+from .darktheme import Button, get_colours
+from .icons import CIRCLE_ICONS, MOON, NOTICE_ICON_SIZE, SUN, get_icon
 from .labels import get_preset_labels
 from .links import extract_links, get_targets
 from .widgets import ExtComboBox
@@ -42,7 +44,7 @@ class IconPanel(wx.Panel):
 
     def create_icon_button(self, name: str, tooltip: str) -> wx.Button:
         """Create a button without text, the tooltip explains what it does."""
-        button = wx.Button(self, style=wx.BU_EXACTFIT)
+        button = Button(self, style=wx.BU_EXACTFIT)
         self.set_icon(button, name)
         button.SetToolTip(tooltip)
         # Some versions of wxPython make them too narrow
@@ -52,14 +54,161 @@ class IconPanel(wx.Panel):
 
     def set_icon(self, button: wx.Button, name: str) -> None:
         self._icons[button] = name
-        button.SetBitmap(get_icon(name, self._dark))
+        colours = get_colours(self._dark)
+        button.SetBitmap(get_icon(name, self._dark, colour=colours.text))
+        # wx and the themes make a copy that sometimes can't be seen
+        button.SetBitmapDisabled(
+            get_icon(name, self._dark, colour=colours.disabled_icon)
+        )
 
     def set_dark(self, dark: bool) -> None:
         """Load the icons of the theme."""
         self._dark = dark
 
         for button, name in self._icons.items():
-            button.SetBitmap(get_icon(name, dark))
+            self.set_icon(button, name)
+
+
+class NoticeBar(wx.Panel):
+    """Message with buttons, e.g. a new version.
+
+    The native bar mixes the colours of several themes, its buttons were white with a
+    white text on GTK. The message uses several lines if it's needed.
+
+    The buttons send wx.EVT_BUTTON to this panel.
+
+    """
+
+    # Part of the background with the colour of the icon
+    TINT = 0.16
+    # Minimum part of the width for the message, or the buttons go below it
+    MESSAGE_RATIO = 0.4
+
+    def __init__(self, parent: wx.Window, dark: bool = False):
+        super().__init__(parent)
+        self._dark = dark
+        self._name = "INFORMATION"
+        self._message = ""
+        self._width = 0
+        self.buttons: list[Button] = []
+        self.icon = wx.StaticBitmap(self, bitmap=self._get_icon())
+        self.text = wx.StaticText(self)
+        self.SetSizer(wx.BoxSizer(wx.VERTICAL))
+        self.Bind(wx.EVT_SIZE, self._on_size)
+        self.Hide()
+
+    def _get_icon(self) -> wx.BitmapBundle:
+        return get_icon(self._name, self._dark, NOTICE_ICON_SIZE)
+
+    def add_button(self, button_id: int, label: str) -> None:
+        self.buttons.append(Button(self, button_id, label))
+
+    def show_message(self, message: str, name: str) -> None:
+        """Show the bar after adding its buttons.
+
+        Args:
+            message (str): Text of the notice.
+
+            name (str): One of the CIRCLE_ICONS.
+
+        """
+        self._message = message
+        self._name = name
+        self.set_dark(self._dark)
+        self.Show()
+        self._arrange(self.GetParent().GetClientSize().width)
+        self.GetParent().Layout()
+
+    def dismiss(self) -> None:
+        """Hide the bar and delete its buttons."""
+        self.GetSizer().Clear()
+
+        for button in self.buttons:
+            button.Destroy()
+
+        self.buttons = []
+
+        if self.IsShown():
+            self.Hide()
+            self.GetParent().Layout()
+
+    def set_dark(self, dark: bool) -> None:
+        self._dark = dark
+        self.icon.SetBitmap(self._get_icon())
+        self.update_colours()
+
+    def update_colours(self) -> None:
+        """Set the colours of the bar. Call it after changing the other ones."""
+        colours = get_colours(self._dark)
+        tint = wx.Colour(CIRCLE_ICONS[self._name][0][self._dark])
+        background = blend(colours.background, tint, self.TINT)
+        self.SetBackgroundColour(background)
+
+        for child in (self.icon, self.text):
+            child.SetBackgroundColour(background)
+            child.SetForegroundColour(ensure_contrast(colours.text, background))
+
+        self.Refresh()
+
+    def _arrange(self, width: int) -> None:
+        """Put the buttons at the right of the message, or below it."""
+        self._width = width
+        small, medium = self.FromDIP(SMALL), self.FromDIP(MEDIUM)
+        center = wx.ALIGN_CENTER_VERTICAL
+
+        self.text.SetLabelText(self._message)
+        text_width = self.text.GetBestSize().width
+        icon_width = self.icon.GetBestSize().width + medium
+        buttons_width = sum(
+            button.GetBestSize().width + small for button in self.buttons
+        )
+        total = width - 2 * medium - icon_width
+        available = total - buttons_width - medium
+        is_below = available < min(text_width, width * self.MESSAGE_RATIO)
+
+        if is_below:
+            available = total
+        if available < text_width:
+            self.text.Wrap(max(available, 1))
+
+        sizer = self.GetSizer()
+        # The windows are not deleted
+        sizer.Clear()
+
+        buttons = wx.BoxSizer(wx.HORIZONTAL)
+        for button in self.buttons:
+            buttons.Add(button, 0, center | wx.LEFT, small)
+
+        row = wx.BoxSizer(wx.HORIZONTAL)
+        row.Add(self.icon, 0, center | wx.RIGHT, medium)
+        row.Add(self.text, 1, center)
+
+        if not is_below:
+            row.Add(buttons, 0, center | wx.LEFT, medium)
+
+        sizer.Add(row, 0, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.TOP, medium)
+
+        if is_below:
+            sizer.AddSpacer(small)
+            sizer.Add(buttons, 0, wx.ALIGN_RIGHT | wx.LEFT | wx.RIGHT, medium)
+
+        sizer.AddSpacer(medium)
+        self.InvalidateBestSize()
+        self.Layout()
+
+    def _on_size(self, event: wx.SizeEvent) -> None:
+        event.Skip()
+        width = event.GetSize().width
+
+        if self.IsShown() and width != self._width:
+            self._arrange(width)
+            # The height of the bar can be other
+            wx.CallLater(1, self._update_parent)
+
+    def _update_parent(self) -> None:
+        # The window can be closed before this call
+        if self:
+            self.GetParent().Layout()
 
 
 class LinkDropTarget(wx.DropTarget):
@@ -153,7 +302,7 @@ class AddPanel(IconPanel):
         self.path = ExtComboBox(self, self.MAX_RECENT_PATHS, style=wx.CB_READONLY)
         # The width depends on the longest path, let the sizer decide
         self.path.SetMinSize(self.FromDIP(wx.Size(120, -1)))
-        self.browse_button = wx.Button(self, label="...", style=wx.BU_EXACTFIT)
+        self.browse_button = Button(self, label="...", style=wx.BU_EXACTFIT)
         self.browse_button.SetToolTip(_("Choose Directory"))
         self.open_button = self.create_icon_button("folder", _("Open destination"))
 
@@ -275,7 +424,7 @@ class ActionBar(IconPanel):
         self.SetSizer(sizer)
 
     def _create_button(self, label: str, icon: str) -> wx.Button:
-        button = wx.Button(self, label=label)
+        button = Button(self, label=label)
         self.set_icon(button, icon)
         return button
 
@@ -295,7 +444,7 @@ class Footer(IconPanel):
         super().__init__(parent, dark)
 
         self.text = wx.StaticText(self, style=wx.ST_ELLIPSIZE_END | wx.ST_NO_AUTORESIZE)
-        self.stop = wx.Button(self, label=_("Stop all"))
+        self.stop = Button(self, label=_("Stop all"))
         self.set_icon(self.stop, "stop")
         self.settings = self.create_icon_button("settings", _("Settings"))
         self.theme = self.create_icon_button(SUN, "")

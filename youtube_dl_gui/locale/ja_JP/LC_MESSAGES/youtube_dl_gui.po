@@ -770,3 +770,9 @@ msgstr "{0} をインストールできませんでした: {1}\nyt-dlg を手動
 
 msgid "{0} was installed, but it could not be opened.\nOpen it manually: {1}"
 msgstr "{0} はインストールされましたが、開けませんでした。\n手動で開いてください: {1}"
+
+msgid "What's new"
+msgstr "新機能"
+
+msgid "The list of changes is not available here. You can read it on the page of the project."
+msgstr "変更点の一覧はここでは利用できません。プロジェクトのページで確認できます。"

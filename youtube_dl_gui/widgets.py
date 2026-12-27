@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Callable
 import wx
 import wx.lib.masked as masked
 
-from .darktheme import dark_mode
+from .darktheme import Button, dark_mode, is_dark
 from .icons import DIALOG_ICON_SIZE, get_icon
 from .utils import IS_WINDOWS
 
@@ -77,8 +77,8 @@ class MessageDialog(wx.Dialog):
         self.panel = wx.Panel(self)
 
         self.buttons: dict[str, wx.Button] = {
-            "yes": wx.Button(self.panel, wx.ID_YES, _("Yes")),
-            "no": wx.Button(self.panel, wx.ID_NO, _("No")),
+            "yes": Button(self.panel, wx.ID_YES, _("Yes")),
+            "no": Button(self.panel, wx.ID_NO, _("No")),
         }
 
         info_icon = create_information_icon(self.panel, _dark_mode)
@@ -193,13 +193,13 @@ class ClipDialog(wx.Dialog):
 
         buttons_sizer = wx.StdDialogButtonSizer()
 
-        btn = wx.Button(self.panel, wx.ID_OK, _("OK"))
+        btn = Button(self.panel, wx.ID_OK, _("OK"))
         btn.Bind(wx.EVT_BUTTON, self._on_close)
         btn.SetDefault()
 
         buttons_sizer.AddButton(btn)
 
-        btn = wx.Button(self.panel, wx.ID_CANCEL, _("Cancel"))
+        btn = Button(self.panel, wx.ID_CANCEL, _("Cancel"))
         buttons_sizer.AddButton(btn)
         buttons_sizer.Realize()
 
@@ -293,7 +293,7 @@ class ShutdownDialog(wx.Dialog):
 
     TIMER_INTERVAL = 1000  # milliseconds
 
-    def __init__(self, parent, timeout, message, *args, **kwargs):
+    def __init__(self, parent, timeout, message, *args, dark=None, **kwargs):
         super().__init__(parent, wx.ID_ANY, *args, style=self.STYLE, **kwargs)
         assert timeout > 0
 
@@ -303,11 +303,11 @@ class ShutdownDialog(wx.Dialog):
         # Create components
         panel = wx.Panel(self)
 
-        info_icon = create_information_icon(panel)
+        info_icon = create_information_icon(panel, dark)
 
         self.msg_text = msg_text = wx.StaticText(panel, wx.ID_ANY, self._get_message())
-        ok_button = wx.Button(panel, wx.ID_OK, _("OK"))
-        cancel_button = wx.Button(panel, wx.ID_CANCEL, _("Cancel"))
+        ok_button = Button(panel, wx.ID_OK, _("OK"))
+        cancel_button = Button(panel, wx.ID_CANCEL, _("Cancel"))
 
         # Set layout
         vertical_sizer = wx.BoxSizer(wx.VERTICAL)
@@ -327,6 +327,8 @@ class ShutdownDialog(wx.Dialog):
         vertical_sizer.Add(buttons_sizer, flag=wx.ALIGN_RIGHT | wx.ALL, border=10)
 
         panel.SetSizer(vertical_sizer)
+
+        dark_mode(panel, is_dark() if dark is None else dark)
 
         width, height = panel.GetBestSize()
         self.SetSize((int(width * 1.3), int(height * 1.3)))

@@ -774,3 +774,9 @@ msgstr "{0} nuk mund të instalohej: {1}\nHapeni yt-dlg manualisht, është ende
 
 msgid "{0} was installed, but it could not be opened.\nOpen it manually: {1}"
 msgstr "{0} u instalua, por nuk mund të hapej.\nHapeni manualisht: {1}"
+
+msgid "What's new"
+msgstr "Çfarë ka të re"
+
+msgid "The list of changes is not available here. You can read it on the page of the project."
+msgstr "Lista e ndryshimeve nuk është e disponueshme këtu. Mund ta lexoni në faqen e projektit."

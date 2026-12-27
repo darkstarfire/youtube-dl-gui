@@ -771,3 +771,9 @@ msgstr "تعذر تثبيت {0}: {1}\nافتح yt-dlg يدويًا، لا يزا
 
 msgid "{0} was installed, but it could not be opened.\nOpen it manually: {1}"
 msgstr "تم تثبيت {0}، ولكن تعذر فتحه.\nافتحه يدويًا: {1}"
+
+msgid "What's new"
+msgstr "ما الجديد"
+
+msgid "The list of changes is not available here. You can read it on the page of the project."
+msgstr "قائمة التغييرات غير متاحة هنا. يمكنك قراءتها في صفحة المشروع."

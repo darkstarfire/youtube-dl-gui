@@ -1,6 +1,7 @@
 MANIFEST
 *.py[co]
 *.mo
+youtube_dl_gui/data/ChangeLog
 .piptools
 new.po
 

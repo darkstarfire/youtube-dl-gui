@@ -16,13 +16,19 @@ The numbers at the right of the one that changes start again from 0. The tags of
 ## [2.2.1] - 2026-12-27
 ### Added
 - Executables for Windows and Linux of 32 bits, and an AppImage for Linux of 32 bits. The releases have six files: Windows, Linux and AppImage, all of them for 32 and 64 bits
+- Tab with the changes of the installed version in the About window
 
 ### Changed
 - The executables of 32 bits are only updated with other ones of 32 bits, also in the systems of 64 bits
 - The Linux files of 32 bits and the Windows executables are opened before publishing a release, and the architecture of the six files is checked
+- The notices have an icon, and the longest ones use several lines
+- The icon of yt-dlg is also drawn by the program, in all the sizes
 
 ### Fixed
 - yt-dlp could not be opened in Windows of 32 bits, the file for 64 bits was downloaded
+- The buttons of the notices, e.g. the ones of a new version, had a white text over a white background with some GTK themes
+- The text and the icons of the disabled buttons could hardly be read with some themes, also in the dark theme of Windows. The colours of the buttons don't depend on the theme of the system anymore
+- The buttons to accept and to cancel had an icon of the system, sometimes invisible, in the desktops that add it
 
 ## [2.2.0] - 2026-12-27
 ### Added

@@ -10,6 +10,7 @@ import sys
 import wx
 
 from . import wayland
+from .darktheme import fix_gtk_icons
 from .info import __appname__, __packagename__
 from .labels import translate
 from .selfupdate import finish_update
@@ -37,6 +38,7 @@ class MessageApp(wx.App):
 
     # noinspection PyPep8Naming
     def OnInit(self) -> bool:
+        fix_gtk_icons()
         wayland.fix_decorations()
         wx.Locale.AddCatalogLookupPathPrefix(get_locale_file() or ".")
         translations = wx.Translations()

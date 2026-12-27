@@ -769,3 +769,9 @@ msgstr "無法安裝 {0}:{1}\n請手動開啟 yt-dlg,它仍是先前的版本。
 
 msgid "{0} was installed, but it could not be opened.\nOpen it manually: {1}"
 msgstr "{0} 已安裝,但無法開啟。\n請手動開啟:{1}"
+
+msgid "What's new"
+msgstr "新增內容"
+
+msgid "The list of changes is not available here. You can read it on the page of the project."
+msgstr "此處無法顯示變更清單。您可以在專案頁面上查看。"

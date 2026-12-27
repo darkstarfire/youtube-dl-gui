@@ -9,14 +9,28 @@ The theme can be changed while the windows are open:
       changed if they are not the ones of the selected theme.
     * With wxPython 4.2 on macOS it's only possible to follow the system.
 
+The colours of the buttons don't depend on the theme of the system. On GTK they are
+the ones of a style sheet of yt-dlg, that has more priority than the themes and is
+only applied to its windows.
+
 """
 from __future__ import annotations
 
 import contextlib
 import ctypes
+import html
 
 import wx
 
+from .contrast import (
+    TEXT_CONTRAST,
+    ButtonColours,
+    ensure_contrast,
+    get_button_colours,
+    get_contrast,
+    get_faded_colour,
+    is_dark_colour,
+)
 from .utils import IS_WINDOWS, THEME_DARK, THEME_SYSTEM
 
 DARK_BACKGROUND_COLOUR = wx.Colour(29, 31, 33, 255)
@@ -35,8 +49,63 @@ GTK_PREFER_DARK, GTK_THEME_NAME = (
     b"gtk-theme-name",
 )
 
+GTK_BUTTON_IMAGES = b"gtk-button-images"
 GTK_ICONS_CSS = b'spinbutton button { -gtk-icon-theme: "Adwaita"; }'
 GTK_PRIORITY_APPLICATION = 600
+# The themes (200) and the style sheet of the user (800) have less priority
+GTK_PRIORITY_COLOURS = 900
+GTK_WINDOW_TOPLEVEL = 0
+
+# Class of the widgets of yt-dlg, the native dialogs don't have it
+GTK_CLASS = b"yt-dlg"
+GTK_COLOURS_CSS = """
+button.yt-dlg:not(.link) {{
+    background-color: {background};
+    background-image: none;
+    border: 1px solid {border};
+    border-image: none;
+    box-shadow: none;
+    color: {text};
+    opacity: 1;
+    outline-style: none;
+}}
+button.yt-dlg:not(.link):hover {{ background-color: {hover}; }}
+button.yt-dlg:not(.link):active {{ background-color: {pressed}; }}
+button.yt-dlg:not(.link).default {{ border-color: {focus}; }}
+button.yt-dlg:not(.link):focus {{
+    border-color: {focus};
+    box-shadow: inset 0 0 0 1px {focus};
+}}
+button.yt-dlg:not(.link) *, .yt-dlg:disabled * {{
+    color: inherit;
+    opacity: 1;
+    text-shadow: none;
+    -gtk-icon-effect: none;
+    -gtk-icon-shadow: none;
+}}
+.yt-dlg:disabled {{
+    color: {disabled_text};
+    opacity: 1;
+    text-shadow: none;
+}}
+button.yt-dlg:not(.link):disabled, entry.yt-dlg:disabled,
+.yt-dlg:disabled entry, .yt-dlg:disabled button {{
+    background-color: {disabled_background};
+    background-image: none;
+    border-image: none;
+    box-shadow: none;
+    color: {disabled_text};
+}}
+"""
+
+# wx uses the theme of Windows to draw the disabled buttons, this is the light one
+WINDOWS_DISABLED_BUTTON = wx.Colour(204, 204, 204)
+
+# Objects and content of the style sheets of GTK, by priority
+_providers: dict[int, int] = {}
+_styles: dict[int, bytes] = {}
+# Colours of the buttons by theme
+_colours: dict[bool, ButtonColours] = {}
 
 
 def can_change_theme() -> bool:
@@ -113,10 +182,13 @@ def _apply_gtk_theme(dark: bool) -> None:
 
 
 def fix_gtk_icons() -> None:
-    """Use the right icons in the buttons of the numbers.
+    """Don't use the icons of the theme of the system in the buttons.
 
-    GTK 3.22, included in the Linux executable, uses there the icon to remove
-    something. It's a minus sign in the default theme, but a cross in others.
+    Some desktops add their icons to the buttons to accept and to cancel.
+
+    In the buttons of the numbers, GTK 3.22 (included in the Linux executable) uses the
+    icon to remove something. It's a minus sign in the default theme, but a cross in
+    others.
 
     """
     if not _is_gtk():
@@ -125,31 +197,54 @@ def fix_gtk_icons() -> None:
     with contextlib.suppress(OSError, AttributeError):
         gtk, gobject, settings = _load_gtk()
 
-        if not settings or gtk.gtk_get_minor_version() >= 24:
+        if not settings:
             return
 
-        gtk.gtk_css_provider_new.restype = ctypes.c_void_p
-        gtk.gdk_screen_get_default.restype = ctypes.c_void_p
-        gtk.gtk_css_provider_load_from_data.argtypes = [
-            ctypes.c_void_p,
-            ctypes.c_char_p,
-            ctypes.c_ssize_t,
-            ctypes.c_void_p,
-        ]
-        gtk.gtk_style_context_add_provider_for_screen.argtypes = [
-            ctypes.c_void_p,
-            ctypes.c_void_p,
-            ctypes.c_uint,
-        ]
-        gtk.gtk_style_context_add_provider_for_screen.restype = None
-        gobject.g_object_unref.argtypes = [ctypes.c_void_p]
-
-        provider = gtk.gtk_css_provider_new()
-        gtk.gtk_css_provider_load_from_data(provider, GTK_ICONS_CSS, -1, None)
-        gtk.gtk_style_context_add_provider_for_screen(
-            gtk.gdk_screen_get_default(), provider, GTK_PRIORITY_APPLICATION
+        # The images of yt-dlg are always shown
+        gobject.g_object_set(
+            settings, GTK_BUTTON_IMAGES, ctypes.c_int(0), ctypes.c_void_p(None)
         )
-        gobject.g_object_unref(provider)
+
+        if gtk.gtk_get_minor_version() >= 24:
+            return
+
+        _set_gtk_css(gtk, gobject, GTK_ICONS_CSS, GTK_PRIORITY_APPLICATION)
+
+
+def _set_gtk_css(
+    gtk: ctypes.CDLL, gobject: ctypes.CDLL, css: bytes, priority: int
+) -> None:
+    """Add a style sheet, or replace the previous one with the same priority."""
+    pointer = ctypes.c_void_p
+    gtk.gtk_css_provider_new.restype = pointer
+    gtk.gdk_screen_get_default.restype = pointer
+    gtk.gtk_css_provider_load_from_data.argtypes = [
+        pointer,
+        ctypes.c_char_p,
+        ctypes.c_ssize_t,
+        pointer,
+    ]
+    gtk.gtk_style_context_add_provider_for_screen.argtypes = [
+        pointer,
+        pointer,
+        ctypes.c_uint,
+    ]
+    gtk.gtk_style_context_add_provider_for_screen.restype = None
+    gobject.g_object_unref.argtypes = [pointer]
+
+    if css == _styles.get(priority):
+        return
+
+    if priority not in _providers:
+        # It's used until yt-dlg is closed
+        provider = gtk.gtk_css_provider_new()
+        gtk.gtk_style_context_add_provider_for_screen(
+            gtk.gdk_screen_get_default(), provider, priority
+        )
+        _providers[priority] = provider
+
+    _styles[priority] = css
+    gtk.gtk_css_provider_load_from_data(_providers[priority], css, -1, None)
 
 
 def _reset_gtk_theme() -> None:
@@ -204,16 +299,243 @@ def get_widgets(parent: wx.Window) -> list[wx.Window]:
     return items
 
 
+def _get_gtk_window_colour() -> wx.Colour | None:
+    """Return the background of the windows, wxPython does not know it.
+
+    The value of wxPython is the one of the buttons, and it's wrong with some themes.
+
+    """
+
+    class Rgba(ctypes.Structure):
+        _fields_ = [(name, ctypes.c_double) for name in ("r", "g", "b", "a")]
+
+    with contextlib.suppress(OSError, AttributeError):
+        gtk, _gobject, settings = _load_gtk()
+
+        # wxPython can have its own GTK, then this one can't be used
+        if not settings:
+            return None
+
+        pointer = ctypes.c_void_p
+        gtk.gtk_window_new.restype = pointer
+        gtk.gtk_widget_get_style_context.argtypes = [pointer]
+        gtk.gtk_widget_get_style_context.restype = pointer
+        gtk.gtk_style_context_get_background_color.argtypes = [
+            pointer,
+            ctypes.c_uint,
+            pointer,
+        ]
+        gtk.gtk_style_context_get_background_color.restype = None
+        gtk.gtk_widget_destroy.argtypes = [pointer]
+        gtk.gtk_widget_destroy.restype = None
+
+        rgba = Rgba()
+        window = gtk.gtk_window_new(GTK_WINDOW_TOPLEVEL)
+        gtk.gtk_style_context_get_background_color(
+            gtk.gtk_widget_get_style_context(window), 0, ctypes.byref(rgba)
+        )
+        gtk.gtk_widget_destroy(window)
+
+        # Some themes only have an image or a transparent colour
+        if rgba.a > 0.99:
+            return wx.Colour(
+                *(round(value * 255) for value in (rgba.r, rgba.g, rgba.b))
+            )
+
+    return None
+
+
+def _calculate_colours(dark: bool) -> ButtonColours:
+    window = DARK_BACKGROUND_COLOUR if dark else LIGHT_BACKGROUND_COLOUR
+    text = DARK_FOREGROUND_COLOUR if dark else LIGHT_FOREGROUND_COLOUR
+    accent = wx.SystemSettings.GetColour(wx.SYS_COLOUR_HIGHLIGHT)
+    is_native = _is_system_dark() == dark
+
+    if not IS_WINDOWS and _is_gtk():
+        native = _get_gtk_window_colour() if is_native else None
+
+        # The theme can be other one, e.g. if it could not be changed
+        if native is not None and is_dark_colour(native) == dark:
+            window = native
+            text = wx.SystemSettings.GetColour(wx.SYS_COLOUR_WINDOWTEXT)
+
+        colours = get_button_colours(window, text, accent)
+        # wx makes the images of the disabled buttons transparent
+        return colours._replace(
+            disabled_icon=get_faded_colour(
+                colours.disabled_text, colours.disabled_background
+            )
+        )
+
+    if is_native:
+        background = wx.SystemSettings.GetColour(wx.SYS_COLOUR_BTNFACE)
+        text = wx.SystemSettings.GetColour(wx.SYS_COLOUR_BTNTEXT)
+        disabled = background if dark else WINDOWS_DISABLED_BUTTON
+    else:
+        background = disabled = (
+            DARK_BACKGROUND_COLOUR_BUTTON if dark else LIGHT_BACKGROUND_COLOUR_BUTTON
+        )
+
+    grey = wx.SystemSettings.GetColour(wx.SYS_COLOUR_GRAYTEXT)
+    disabled_text = ensure_contrast(grey, disabled)
+    # The system draws the rest of the button
+    return get_button_colours(window, text, accent)._replace(
+        background=background,
+        disabled_background=disabled,
+        text=ensure_contrast(text, background),
+        disabled_text=disabled_text,
+        disabled_icon=disabled_text,
+    )
+
+
+def get_colours(dark: bool) -> ButtonColours:
+    """Return the colours of the buttons with the selected theme."""
+    if dark not in _colours:
+        _colours[dark] = _calculate_colours(dark)
+
+    return _colours[dark]
+
+
+def update_colours(dark: bool) -> bool:
+    """Read again the colours of the system. Return True if they are different."""
+    previous = _colours.get(dark)
+    _colours.clear()
+    return get_colours(dark) != previous
+
+
+def _apply_gtk_colours(widgets: list[wx.Window], dark: bool) -> None:
+    """Use the colours of yt-dlg in the buttons and the disabled widgets."""
+    css = GTK_COLOURS_CSS.format(
+        **{
+            name: colour.GetAsString(wx.C2S_HTML_SYNTAX)
+            for name, colour in get_colours(dark)._asdict().items()
+        }
+    )
+
+    # wxPython can be older, then the colours are the ones of the theme
+    with contextlib.suppress(OSError, AttributeError):
+        gtk, gobject, settings = _load_gtk()
+
+        if not settings:
+            return
+
+        pointer = ctypes.c_void_p
+        gtk.gtk_widget_get_style_context.argtypes = [pointer]
+        gtk.gtk_widget_get_style_context.restype = pointer
+        gtk.gtk_style_context_add_class.argtypes = [pointer, ctypes.c_char_p]
+        gtk.gtk_style_context_add_class.restype = None
+
+        _set_gtk_css(gtk, gobject, css.encode(), GTK_PRIORITY_COLOURS)
+
+        for widget in widgets:
+            handle = widget.GetGtkWidget()
+
+            if handle:
+                gtk.gtk_style_context_add_class(
+                    gtk.gtk_widget_get_style_context(int(handle)), GTK_CLASS
+                )
+
+
 def dark_mode(parent: wx.Window, dark: bool = False) -> None:
-    """Change the colours of the widgets if the native theme is not the expected one.
+    """Change the colours of the widgets that can't be read or have other theme.
+
+    Call it after creating the widgets and after changing the theme.
+
+    """
+    widgets = get_widgets(parent)
+
+    if IS_WINDOWS:
+        _paint_widgets(widgets, dark)
+
+        for widget in widgets:
+            if isinstance(widget, Button):
+                widget.set_dark(dark)
+    elif _is_gtk():
+        _apply_gtk_colours(widgets, dark)
+
+
+class Button(wx.Button):
+    """Button with a text that can also be read if it's disabled."""
+
+    _dark = False
+    _is_painted = False
+
+    def set_dark(self, dark: bool) -> None:
+        self._dark = dark
+
+        # Some versions of Windows draw light buttons with the dark theme
+        if IS_WINDOWS and dark:
+            colours = get_colours(dark)
+            self.SetBackgroundColour(colours.background)
+            self.SetForegroundColour(colours.text)
+            self._is_painted = True
+        elif IS_WINDOWS and self._is_painted and not _is_system_dark():
+            self.SetBackgroundColour(wx.NullColour)
+            self.SetForegroundColour(wx.NullColour)
+            self._is_painted = False
+
+        self._update_text()
+
+    def _update_text(self) -> None:
+        if IS_WINDOWS:
+            paint_disabled_text(self, self._dark)
+
+    # noinspection PyPep8Naming
+    def Enable(self, enable: bool = True) -> bool:
+        is_changed = super().Enable(enable)
+        self._update_text()
+        return is_changed
+
+    # noinspection PyPep8Naming
+    def Disable(self) -> bool:
+        return self.Enable(False)
+
+    # noinspection PyPep8Naming
+    def SetLabel(self, label: str) -> None:
+        super().SetLabel(label)
+        self._update_text()
+
+
+def paint_disabled_text(button: wx.Button, dark: bool) -> None:
+    """Change the colour of the text of a disabled button on Windows.
+
+    wx always uses the grey colour of the system, also with the dark theme, but not if
+    the text has its own colour.
+
+    """
+    label = button.GetLabel()
+
+    if not label:
+        return
+
+    colours = get_colours(dark)
+    grey = wx.SystemSettings.GetColour(wx.SYS_COLOUR_GRAYTEXT)
+    is_painted = getattr(button, "has_custom_text", False)
+
+    if (
+        not button.IsThisEnabled()
+        and get_contrast(grey, colours.disabled_background) < TEXT_CONTRAST
+    ):
+        colour = colours.disabled_text.GetAsString(wx.C2S_HTML_SYNTAX)
+        button.SetLabelMarkup(
+            f'<span foreground="{colour}">{html.escape(label)}</span>'
+        )
+        button.has_custom_text = True
+    elif is_painted:
+        # It removes the colour, but only if the text changes. The method of the
+        # class would call this function
+        wx.Button.SetLabel(button, "")
+        wx.Button.SetLabel(button, label)
+        button.has_custom_text = False
+
+
+def _paint_widgets(widgets: list[wx.Window], dark: bool) -> None:
+    """Use other colours if the native theme is not the expected one.
 
     The native colours are restored when they are the right ones.
 
     """
-    if not IS_WINDOWS:
-        return
-
-    widgets = get_widgets(parent)
+    parent = widgets[0]
     painted = [item for item in widgets if getattr(item, "has_custom_colours", False)]
     is_native = _is_system_dark() == dark
 
@@ -242,23 +564,7 @@ def dark_mode(parent: wx.Window, dark: bool = False) -> None:
         widget.SetBackgroundColour(button if is_button else background)
         widget.SetForegroundColour(foreground)
 
-        if is_native and isinstance(widget, wx.InfoBar):
-            # It does not use the default colours
-            widget.SetBackgroundColour(
-                wx.SystemSettings.GetColour(wx.SYS_COLOUR_INFOBK)
-            )
-            widget.SetForegroundColour(
-                wx.SystemSettings.GetColour(wx.SYS_COLOUR_INFOTEXT)
-            )
-
     parent.Refresh()
-
-
-def blend(first: wx.Colour, second: wx.Colour, ratio: float) -> wx.Colour:
-    """Return the first colour mixed with the given ratio of the second one."""
-    return wx.Colour(
-        *(round(a + (b - a) * ratio) for a, b in zip(first.Get()[:3], second.Get()[:3]))
-    )
 
 
 def get_list_colours(dark: bool) -> tuple[wx.Colour, wx.Colour, wx.Colour]:

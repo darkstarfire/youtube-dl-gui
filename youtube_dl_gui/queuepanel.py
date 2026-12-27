@@ -13,7 +13,8 @@ from typing import Any, Callable, Iterable
 
 import wx
 
-from .darktheme import blend, dark_mode, get_list_colours
+from .contrast import blend, ensure_contrast
+from .darktheme import Button, dark_mode, get_list_colours
 from .icons import get_icon, get_placeholder, get_status_icon_name
 from .labels import get_detail, get_progress, get_title, translate
 from .models import DownloadItem, DownloadList, DownloadState
@@ -239,6 +240,9 @@ class ItemRow(IconPanel):
             background = blend(background, highlight, 0.3)
             secondary = foreground
 
+        # The colours of the system can be too similar
+        foreground = ensure_contrast(foreground, background)
+        secondary = ensure_contrast(secondary, background)
         self.SetBackgroundColour(background)
 
         for child in self.mouse_windows[1:]:
@@ -317,9 +321,9 @@ class QueuePanel(IconPanel):
             size=self.FromDIP(wx.Size(-1, 52)),
             style=wx.TE_MULTILINE | wx.TE_READONLY,
         )
-        self.retry_button = wx.Button(self.detail, label=_("Try again"))
+        self.retry_button = Button(self.detail, label=_("Try again"))
         self.set_icon(self.retry_button, "retry")
-        self.log_button = wx.Button(self.detail, label=_("Log"))
+        self.log_button = Button(self.detail, label=_("Log"))
         self.set_icon(self.log_button, "log")
 
         medium = self.FromDIP(MEDIUM)

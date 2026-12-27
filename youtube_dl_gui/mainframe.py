@@ -18,6 +18,7 @@ from .darktheme import (
     dark_mode,
     is_dark,
     refresh_widgets,
+    update_colours,
 )
 from .events import (
     AppUpdateReady,
@@ -33,6 +34,7 @@ from .events import (
     UpdateSucceeded,
 )
 from .ffmpegmanager import FFMPEG_BIN, FFmpegLocation, get_install_size
+from .icons import get_app_icons
 from .info import __appname__
 from .jsruntime import has_js_runtime_option, is_deno_useful
 from .labels import get_summary, get_title, translate
@@ -40,7 +42,15 @@ from .logmanager import LogManager
 from .models import DownloadItem, DownloadState, PreviewState
 from .optionsframe import PreferencesDialog
 from .optionsmanager import OptionsManager
-from .panels import LARGE, MEDIUM, ActionBar, AddPanel, Footer, show_menu_below
+from .panels import (
+    LARGE,
+    MEDIUM,
+    ActionBar,
+    AddPanel,
+    Footer,
+    NoticeBar,
+    show_menu_below,
+)
 from .presets import needs_ffmpeg
 from .queuepanel import QueueCallbacks, QueuePanel
 from .utils import (
@@ -49,7 +59,6 @@ from .utils import (
     THEME_LIGHT,
     YTDLP_BIN,
     build_command,
-    get_icon_file,
     get_time,
     open_file,
     remove_shortcuts,
@@ -61,6 +70,14 @@ _: Callable[[str], str] = wx.GetTranslation
 
 FFMPEG_HELP_URL = "https://ffmpeg.org/about.html"
 JS_RUNTIME_HELP_URL = "https://github.com/yt-dlp/yt-dlp/wiki/EJS"
+
+
+# Name of the icon of the notices
+NOTICE_ICONS = {
+    wx.ICON_INFORMATION: "INFORMATION",
+    wx.ICON_WARNING: "WARNING",
+    wx.ICON_ERROR: DownloadState.FAILED.name,
+}
 
 
 class MainFrame(wx.Frame):
@@ -94,7 +111,6 @@ class MainFrame(wx.Frame):
         self.opt_manager = opt_manager
         self.log_manager = log_manager
         self.controller = QueueController(opt_manager, log_manager)
-        self.app_icon: wx.Icon | None = None
 
         self._dark_mode: bool = is_dark(opt_manager.options["theme"])
         # Ask for the FFmpeg download only once in this session
@@ -115,16 +131,15 @@ class MainFrame(wx.Frame):
         # Open dialog, it shows the updates that the user starts from it
         self._preferences: PreferencesDialog | None = None
 
-        app_icon_path = get_icon_file()
-        if app_icon_path:
-            self.app_icon = wx.Icon(app_icon_path, wx.BITMAP_TYPE_PNG)
-            self.SetIcon(self.app_icon)
+        app_icons = get_app_icons()
+        self.app_icon = app_icons.GetIcon(wx.Size(48, 48))
+        self.SetIcons(app_icons)
 
         self._panel = wx.Panel(self)
         self.add_panel = AddPanel(
             self._panel, self._add_links, self._set_draft, self._dark_mode
         )
-        self.info_bar = wx.InfoBar(self._panel)
+        self.info_bar = NoticeBar(self._panel, self._dark_mode)
         self.queue_panel = QueuePanel(
             self._panel,
             self.controller.downloads,
@@ -236,9 +251,12 @@ class MainFrame(wx.Frame):
 
     def _refresh_theme(self) -> None:
         self._dark_mode = is_dark(self.opt_manager.options["theme"])
+        update_colours(self._dark_mode)
 
         for panel in (self.add_panel, self.queue_panel, self.action_bar, self.footer):
             panel.set_dark(self._dark_mode)
+
+        self.info_bar.set_dark(self._dark_mode)
 
         # The dialogs and the log are children of this window
         windows = [
@@ -251,6 +269,7 @@ class MainFrame(wx.Frame):
             refresh_widgets(window)
 
         self.queue_panel.update_colours()
+        self.info_bar.update_colours()
 
     def _on_system_colours(self, event: wx.SysColourChangedEvent) -> None:
         event.Skip()
@@ -259,7 +278,13 @@ class MainFrame(wx.Frame):
 
     def _follow_system_theme(self) -> None:
         # The window can be closed before this call
-        if self and self._dark_mode != is_dark(self.opt_manager.options["theme"]):
+        if not self:
+            return
+
+        dark = is_dark(self.opt_manager.options["theme"])
+
+        # The theme can have other colours and still be a light or a dark one
+        if update_colours(dark) or self._dark_mode != dark:
             self._refresh_theme()
 
     # Add panel
@@ -810,14 +835,17 @@ class MainFrame(wx.Frame):
             notification = wx.adv.NotificationMessage(
                 __appname__, f"{_('Downloads completed')}\n{self._message}", self
             )
-            if self.app_icon is not None:
-                notification.SetIcon(self.app_icon)
+            notification.SetIcon(self.app_icon)
 
             notification.Show()
 
     def _shutdown(self) -> None:
         with ShutdownDialog(
-            self, 60, _("Shutting down in {0} second(s)"), _("Shutdown")
+            self,
+            60,
+            _("Shutting down in {0} second(s)"),
+            _("Shutdown"),
+            dark=self._dark_mode,
         ) as dialog:
             if dialog.ShowModal() != wx.ID_OK:
                 return
@@ -1036,25 +1064,17 @@ class MainFrame(wx.Frame):
 
         for label, handler in buttons:
             button_id = wx.NewIdRef()
-            self.info_bar.AddButton(button_id, label)
+            self.info_bar.add_button(button_id, label)
             self._notice_handlers[button_id] = handler
 
-        # GTK uses it only for the colour, other systems show their own icon
-        self.info_bar.ShowMessage(
-            message, icon if "gtk3" in wx.PlatformInfo else wx.ICON_NONE
-        )
         # The buttons are new
         dark_mode(self.info_bar, self._dark_mode)
+        self.info_bar.show_message(message, NOTICE_ICONS[icon])
 
     def _dismiss_notice(self) -> None:
-        for button_id in self._notice_handlers:
-            self.info_bar.RemoveButton(button_id)
-
         self._notice_handlers = {}
         self._notice = ""
-
-        if self.info_bar.IsShown():
-            self.info_bar.Dismiss()
+        self.info_bar.dismiss()
 
     def _close_notice(self) -> None:
         """Close the notice, there can be another one waiting."""
@@ -1120,7 +1140,7 @@ class MainFrame(wx.Frame):
             log_window.Show()
 
     def _show_about(self) -> None:
-        with AboutDialog(self, self.app_icon, self._dark_mode) as dialog:
+        with AboutDialog(self, self._dark_mode) as dialog:
             dialog.ShowModal()
 
     def _is_queue_focused(self) -> bool:

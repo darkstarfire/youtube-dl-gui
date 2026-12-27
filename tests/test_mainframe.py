@@ -582,10 +582,11 @@ class TestAbout(OptionsTestCase):
     def test_pages(self):
         dialog = AboutDialog(self.frame)
         self.assertIn(f"yt-dlg {__version__}", self.get_texts(dialog))
-        about, history, _license = map(dialog.book.GetPage, range(3))
+        about, _changes, history, _license = map(dialog.book.GetPage, range(4))
         self.assertIn("darkstarfire", self.get_texts(about))
         self.assertIn("darkstarfire/youtube-dl-gui", self.get_texts(about))
-        self.assertEqual(dialog.book.GetPageText(1), "History")
+        self.assertEqual(dialog.book.GetPageText(1), "What's new")
+        self.assertEqual(dialog.book.GetPageText(2), "History")
         self.assertLessEqual(
             {
                 "1.8.6",

@@ -6,7 +6,10 @@ from typing import Callable
 import wx
 import wx.adv
 
-from .darktheme import dark_mode
+from .changelog import Release, get_changes
+from .contrast import ensure_contrast
+from .darktheme import Button, dark_mode, get_list_colours
+from .icons import ABOUT_ICON_SIZE, get_app_icon
 from .info import (
     __appname__,
     __author__,
@@ -63,36 +66,104 @@ class AboutPage(wx.Panel):
         self._grid.Add(control, 0, center)
 
 
+class ChangesPage(wx.Panel):
+    """Page with the changes of the installed version."""
+
+    def __init__(self, parent: wx.Window):
+        super().__init__(parent)
+        self.releases = get_changes(__version__)
+        # Without wx.TE_RICH2 there is only one font on Windows
+        self.text = wx.TextCtrl(
+            self, style=wx.TE_MULTILINE | wx.TE_READONLY | wx.TE_RICH2
+        )
+        medium = self.FromDIP(MEDIUM)
+        sizer = wx.BoxSizer(wx.VERTICAL)
+        sizer.Add(self.text, 1, wx.EXPAND | wx.ALL, medium)
+        sizer.Add(
+            wx.adv.HyperlinkCtrl(
+                self, label=f"{__githubrepo__}/releases", url=f"{__githuburl__}releases"
+            ),
+            0,
+            wx.LEFT | wx.RIGHT | wx.BOTTOM,
+            medium,
+        )
+        self.SetSizer(sizer)
+
+    def show_changes(self, dark: bool) -> None:
+        """Write the changes. Call it after changing the colours of the widgets."""
+        background, foreground, _highlight = get_list_colours(dark)
+        foreground = ensure_contrast(foreground, background)
+        self.text.SetBackgroundColour(background)
+        self.text.SetForegroundColour(foreground)
+        self.text.Clear()
+
+        font = self.text.GetFont()
+        self._styles = {
+            is_title: wx.TextAttr(
+                foreground, background, font.Bold() if is_title else font
+            )
+            for is_title in (False, True)
+        }
+
+        if self.releases:
+            for index, release in enumerate(self.releases):
+                self._write("\n\n" if index else "")
+                self._write_release(release)
+        else:
+            self._write(
+                _(
+                    "The list of changes is not available here. "
+                    "You can read it on the page of the project."
+                )
+            )
+
+        self.text.SetInsertionPoint(0)
+        self.text.ShowPosition(0)
+
+    def _write_release(self, release: Release) -> None:
+        self._write(" - ".join(filter(None, release[:2])), is_title=True)
+
+        for kind, changes in release.changes.items():
+            self._write(f"\n\n{kind}", is_title=True)
+
+            for change in changes:
+                self._write(f"\n\u2022 {change}")
+
+    def _write(self, text: str, is_title: bool = False) -> None:
+        self.text.SetDefaultStyle(self._styles[is_title])
+        self.text.AppendText(text)
+
+
 class AboutDialog(wx.Dialog):
     """Version, maintainer, original project and license of yt-dlg."""
 
     def __init__(
         self,
         parent: wx.Window | None,
-        icon: wx.Icon | None = None,
         dark: bool = False,
     ):
         super().__init__(parent, title=_("About"))
 
         header = wx.BoxSizer(wx.HORIZONTAL)
-        if icon is not None:
-            header.Add(
-                wx.StaticBitmap(self, bitmap=wx.BitmapBundle(icon)),
-                0,
-                wx.ALIGN_CENTER_VERTICAL | wx.RIGHT,
-                self.FromDIP(LARGE),
-            )
+        header.Add(
+            wx.StaticBitmap(self, bitmap=get_app_icon(ABOUT_ICON_SIZE)),
+            0,
+            wx.ALIGN_CENTER_VERTICAL | wx.RIGHT,
+            self.FromDIP(LARGE),
+        )
         name = wx.StaticText(self, label=f"{__appname__} {__version__}")
         name.SetFont(name.GetFont().Bold().Scaled(1.5))
         header.Add(name, 0, wx.ALIGN_CENTER_VERTICAL)
 
         self.book = wx.Notebook(self)
         self.book.AddPage(self._create_about_page(), _("About"))
+        self.changes = ChangesPage(self.book)
+        self.book.AddPage(self.changes, _("What's new"))
         self.book.AddPage(self._create_history_page(), _("History"))
         self.book.AddPage(self._create_license_page(), _("License"))
 
         # Don't use the stock labels, they follow the language of the system
-        close_button = wx.Button(self, wx.ID_CANCEL, _("Close"))
+        close_button = Button(self, wx.ID_CANCEL, _("Close"))
         close_button.SetDefault()
 
         large = self.FromDIP(LARGE)
@@ -102,6 +173,7 @@ class AboutDialog(wx.Dialog):
         sizer.Add(close_button, 0, wx.ALIGN_RIGHT | wx.ALL, large)
         self.SetSizerAndFit(sizer)
         dark_mode(self, dark)
+        self.changes.show_changes(dark)
         self.CentreOnParent()
 
     def _create_about_page(self) -> AboutPage:
