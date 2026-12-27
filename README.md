@@ -48,10 +48,16 @@ It also has new presets, categories in the preferences, FFmpeg installation and 
 ## Downloads
 From the [latest release](https://github.com/darkstarfire/youtube-dl-gui/releases/latest) of this fork:
 
-* [yt-dlg](https://github.com/darkstarfire/youtube-dl-gui/releases/latest/download/yt-dlg) (Linux x86_64)
-* [yt-dlg-x86_64.AppImage](https://github.com/darkstarfire/youtube-dl-gui/releases/latest/download/yt-dlg-x86_64.AppImage) (Linux x86_64, also in old distributions and the ones without glibc)
-* [yt-dlg.exe](https://github.com/darkstarfire/youtube-dl-gui/releases/latest/download/yt-dlg.exe) (Windows x64)
-* [SHA2-256SUMS](https://github.com/darkstarfire/youtube-dl-gui/releases/latest/download/SHA2-256SUMS)
+| System | 64 bits | 32 bits |
+| --- | --- | --- |
+| Windows | [yt-dlg.exe](https://github.com/darkstarfire/youtube-dl-gui/releases/latest/download/yt-dlg.exe) | [yt-dlg_x86.exe](https://github.com/darkstarfire/youtube-dl-gui/releases/latest/download/yt-dlg_x86.exe) |
+| Linux | [yt-dlg](https://github.com/darkstarfire/youtube-dl-gui/releases/latest/download/yt-dlg) (glibc 2.28 or later) | [yt-dlg_x86](https://github.com/darkstarfire/youtube-dl-gui/releases/latest/download/yt-dlg_x86) (glibc 2.36 or later) |
+| Linux, also old distributions and the ones without glibc | [yt-dlg-x86_64.AppImage](https://github.com/darkstarfire/youtube-dl-gui/releases/latest/download/yt-dlg-x86_64.AppImage) | [yt-dlg-i686.AppImage](https://github.com/darkstarfire/youtube-dl-gui/releases/latest/download/yt-dlg-i686.AppImage) |
+
+The checksums are in [SHA2-256SUMS](https://github.com/darkstarfire/youtube-dl-gui/releases/latest/download/SHA2-256SUMS).
+
+> **Note**
+> There are no builds of Deno for 32 bits, nor of FFmpeg for Linux of 32 bits. Install FFmpeg and other JavaScript runtime with the package manager of the distribution
 
 ### Updates of yt-dlg
 yt-dlg looks for a new release of this fork when it starts and once a day. Nothing is downloaded without asking, and it can be disabled in Preferences -> General.
@@ -62,7 +68,7 @@ yt-dlg looks for a new release of this fork when it starts and once a day. Nothi
 | AppImage | Only shows a notice, download the new file from the release |
 | Package of a distribution, wheel, installer or source code | Only shows a notice, use your package manager |
 
-The AppImage follows the guidelines of [Anylinux](https://github.com/pkgforge-dev/Anylinux-AppImages): it has all the libraries that it needs, so it does not depend on the ones of the system. Make it executable with `chmod +x yt-dlg-x86_64.AppImage` and open it.
+The AppImage follows the guidelines of [Anylinux](https://github.com/pkgforge-dev/Anylinux-AppImages): it has all the libraries that it needs, so it does not depend on the ones of the system. Make it executable with `chmod +x yt-dlg-x86_64.AppImage` and open it. The tools of Anylinux don't exist for 32 bits, `yt-dlg-i686.AppImage` is built in the same way with the scripts of the `i686` directory. It does not have the input methods of GTK (IBus, Fcitx).
 
 With `Restart now` yt-dlg is closed, the new version is installed and it opens by itself. The list of videos is not kept, so there is a warning if there are videos waiting or being downloaded. It's also in the settings menu, as `Restart and update`.
 

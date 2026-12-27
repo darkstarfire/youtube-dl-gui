@@ -12,6 +12,11 @@ The versions of this fork are `version.major.minor`:
 The numbers at the right of the one that changes start again from 0. The tags of the releases have a `v` before the version, e.g. `v2.0.0`.
 
 ## [Unreleased]
+### Added
+- Executables for Windows and Linux of 32 bits, and an AppImage for Linux of 32 bits
+
+### Fixed
+- yt-dlp could not be opened in Windows of 32 bits, the file for 64 bits was downloaded
 
 ## [2.2.0] - 2026-12-27
 ### Added

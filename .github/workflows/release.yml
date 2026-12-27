@@ -1,6 +1,28 @@
 name: Upload Release Asset
 
+# Files of the releases, yt-dlg downloads its updates by these names (selfupdate.py):
+#
+# | File                   | How it's built                                             |
+# | ---------------------- | ---------------------------------------------------------- |
+# | yt-dlg.exe             | PyInstaller, Python x64 in the Windows runner              |
+# | yt-dlg_x86.exe         | PyInstaller, Python x86 in the same runner (WOW64)         |
+# | yt-dlg                 | PyInstaller, container of manylinux 2.28 (x86_64)          |
+# | yt-dlg_x86             | PyInstaller, container of Debian 12 i386                   |
+# | yt-dlg-x86_64.AppImage | quick-sharun of Anylinux, container of Arch Linux (x86_64) |
+# | yt-dlg-i686.AppImage   | i686/make-appimage.sh, container of Debian 12 i386         |
+#
+# There is no cross compilation nor emulation: the x86_64 kernel of the runners also
+# executes the programs of 32 bits. The files of Linux for 32 bits use Debian because
+# PyPI does not have wxPython for i686, manylinux would have to compile it, and because
+# Arch Linux and the tools of Anylinux don't exist for i686.
+#
+# To publish a version push its tag, the release is created when the 6 files are ready.
+# If the release is published by hand its files are added later. In that case GitHub
+# starts this workflow twice, the second one does not find anything to do.
+
 on:
+  release:
+    types: [published]
   push:
     tags:
       - 'v*'
@@ -11,16 +33,65 @@ on:
 permissions:
   contents: read
 
+# Never two at the same time for the same tag
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref_name }}
+  cancel-in-progress: false
+
+env:
+  FILES: yt-dlg.exe yt-dlg_x86.exe yt-dlg yt-dlg_x86 yt-dlg-x86_64.AppImage yt-dlg-i686.AppImage
+  I686_OPTIONS: --platform linux/386 --security-opt seccomp=unconfined
+
 jobs:
+  check:
+    runs-on: ubuntu-latest
+    outputs:
+      build: ${{ steps.check.outputs.build }}
+    steps:
+    - uses: actions/checkout@v7
+    - name: Check the tag and the files of its release
+      id: check
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        build=false
+        case "$GITHUB_REF" in
+          refs/tags/v*)
+            version=$(sed -n 's/^__version__ = "\(.*\)"$/\1/p' youtube_dl_gui/version.py)
+            if [ "$GITHUB_REF_NAME" != "v$version" ]; then
+              echo "::error::The tag is $GITHUB_REF_NAME, but the version is $version"
+              exit 1
+            fi
+            # Don't replace the files that the users are already downloading
+            published=$(gh release view "$GITHUB_REF_NAME" --json assets --jq '.assets[] | select(.state == "uploaded") | .name') || published=""
+            for file in $FILES SHA2-256SUMS; do
+              grep -qxF "$file" <<< "$published" || build=true
+            done
+            ;;
+          refs/heads/*)
+            build=true
+            ;;
+        esac
+        [ "$build" = true ] || echo "::notice::There is nothing to build for $GITHUB_REF_NAME"
+        echo "build=$build" >> "$GITHUB_OUTPUT"
   build_windows_exe:
+    needs: check
+    if: needs.check.outputs.build == 'true'
     runs-on: windows-latest
+    strategy:
+      matrix:
+        include:
+        - architecture: x64
+          name: yt-dlg
+        - architecture: x86
+          name: yt-dlg_x86
     steps:
     - uses: actions/checkout@v7
     - name: Set up Python 3.10.10
       uses: actions/setup-python@v7
       with:
           python-version: '3.10.10'
-          architecture: 'x64'
+          architecture: ${{ matrix.architecture }}
     - name: Install Requirements
       run: |
         # PyInstaller 5 needs pkg_resources, setuptools 81 or later may not have it
@@ -30,14 +101,28 @@ jobs:
       run: python setup.py build_trans
     - name: Build PyInstaller
       run: |
-        pyinstaller -w -F --icon=youtube_dl_gui/data/pixmaps/youtube-dl-gui.ico --add-data="youtube_dl_gui/data;youtube_dl_gui/data" --add-data="youtube_dl_gui/locale;youtube_dl_gui/locale" --exclude-module=tests --version-file=file_version_info.txt --noconfirm --name=yt-dlg youtube_dl_gui/__main__.py
+        pyinstaller -w -F --icon=youtube_dl_gui/data/pixmaps/youtube-dl-gui.ico --add-data="youtube_dl_gui/data;youtube_dl_gui/data" --add-data="youtube_dl_gui/locale;youtube_dl_gui/locale" --exclude-module=tests --version-file=file_version_info.txt --noconfirm --name=${{ matrix.name }} youtube_dl_gui/__main__.py
+    - name: Open yt-dlg
+      run: |
+        Start-Process dist/${{ matrix.name }}.exe
+        Start-Sleep -Seconds 25
+        # PyInstaller shows a window with the error if it can't be opened
+        $processes = @(Get-Process -Name ${{ matrix.name }} -ErrorAction SilentlyContinue)
+        $processes | Format-Table Id, ProcessName, MainWindowTitle
+        if (-not $processes -or $processes.MainWindowTitle -match "exception|error") {
+          Write-Output "::error::yt-dlg can't be opened"
+          exit 1
+        }
+        $processes | Stop-Process -Force
     - uses: actions/upload-artifact@v7
       with:
-        name: windows
-        path: dist/yt-dlg.exe
+        name: windows-${{ matrix.architecture }}
+        path: dist/${{ matrix.name }}.exe
         if-no-files-found: error
         retention-days: 7
   build_ubuntu_bdist:
+    needs: check
+    if: needs.check.outputs.build == 'true'
     runs-on: ubuntu-latest
     steps:
     - uses: actions/checkout@v7
@@ -51,8 +136,37 @@ jobs:
         path: dist/yt-dlg
         if-no-files-found: error
         retention-days: 7
+  build_i686:
+    needs: check
+    if: needs.check.outputs.build == 'true'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+        - script: make-executable.sh
+          file: yt-dlg_x86
+        - script: make-appimage.sh
+          file: yt-dlg-i686.AppImage
+    steps:
+    - uses: actions/checkout@v7
+    - name: Build ${{ matrix.file }}
+      # "container:" can't be used, the actions need a Node.js that is only for 64 bits.
+      # Docker 29.4.2 blocks the sockets of the programs of 32 bits with seccomp, see
+      # https://github.com/moby/moby/pull/52547
+      run: |
+        docker run --rm $I686_OPTIONS --volume "$PWD":/src --workdir /src i386/debian:12-slim \
+          sh -c "i686/get-dependencies.sh && i686/${{ matrix.script }}"
+    - uses: actions/upload-artifact@v7
+      with:
+        name: ${{ matrix.file }}
+        path: dist/${{ matrix.file }}
+        if-no-files-found: error
+        retention-days: 7
   build_appimage:
     # It has all its libraries, even glibc: https://github.com/pkgforge-dev/Anylinux-AppImages
+    needs: check
+    if: needs.check.outputs.build == 'true'
     runs-on: ubuntu-latest
     container: ghcr.io/pkgforge-dev/archlinux:latest
     env:
@@ -70,27 +184,51 @@ jobs:
       run: ./appimage/make-appimage.sh
     - uses: actions/upload-artifact@v7
       with:
-        name: appimage
+        name: yt-dlg-x86_64.AppImage
         path: dist/yt-dlg-x86_64.AppImage
         if-no-files-found: error
         retention-days: 7
-  test_appimage:
-    needs: build_appimage
+  test_linux:
+    needs: [build_appimage, build_i686]
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+        - file: yt-dlg-x86_64.AppImage
+          images: ubuntu:16.04 debian:12 fedora:latest alpine:latest
+        # The images of 64 bits don't have any library of 32 bits
+        - file: yt-dlg-i686.AppImage
+          images: i386/ubuntu:16.04 i386/debian:12 fedora:latest alpine:latest
+          options: --security-opt seccomp=unconfined
+        # It needs a glibc of 32 bits and the basic files of a desktop
+        - file: yt-dlg_x86
+          images: desktop-i386
+          options: --security-opt seccomp=unconfined
     steps:
     - uses: actions/checkout@v7
     - uses: actions/download-artifact@v8
       with:
-        name: appimage
+        name: ${{ matrix.file }}
     - name: Install Requirements
       run: |
         sudo apt-get update -q
         sudo apt-get install -yq xvfb x11-utils weston
+    - name: Create the image of a desktop
+      if: matrix.images == 'desktop-i386'
+      run: |
+        # "docker build" does not have the option of seccomp
+        docker run --name desktop $I686_OPTIONS i386/debian:12-slim \
+          sh -c "apt-get update -q -o APT::Update::Error-Mode=any && apt-get install -yq --no-install-recommends fontconfig-config libxcb1 shared-mime-info xkb-data"
+        docker commit desktop desktop-i386
     - name: Open yt-dlg in several distributions
-      run: ./appimage/test-appimage.sh yt-dlg-x86_64.AppImage
+      env:
+        IMAGES: ${{ matrix.images }}
+        DOCKER_OPTIONS: ${{ matrix.options }}
+      run: ./appimage/test-appimage.sh ${{ matrix.file }}
   publish:
     # yt-dlg looks for the new releases: they must have all the files from the start
-    needs: [build_windows_exe, build_ubuntu_bdist, test_appimage]
+    needs: [build_windows_exe, build_ubuntu_bdist, build_i686, build_appimage, test_linux]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -100,23 +238,42 @@ jobs:
       with:
         path: dist
         merge-multiple: true
+    - name: Check the architectures
+      working-directory: dist
+      run: |
+        check() {
+          type=$(file --brief "$1")
+          echo "$1: $type"
+          grep -q "$2" <<< "$type" || { echo "::error::$1 is not for this architecture"; exit 1; }
+        }
+        check yt-dlg.exe '^PE32+ .*x86-64'
+        check yt-dlg_x86.exe '^PE32 '
+        check yt-dlg '^ELF 64-bit .*x86-64'
+        check yt-dlg_x86 '^ELF 32-bit '
+        check yt-dlg-x86_64.AppImage '^ELF 64-bit .*x86-64'
+        check yt-dlg-i686.AppImage '^ELF 32-bit '
     - name: Make SHA2-256SUMS file
       working-directory: dist
       run: |
-        sha256sum yt-dlg.exe yt-dlg yt-dlg-x86_64.AppImage > SHA2-256SUMS
+        # shellcheck disable=SC2086
+        # It fails if one of the files is missing
+        sha256sum $FILES > SHA2-256SUMS
         cat SHA2-256SUMS
     - name: Publish the release
       if: startsWith(github.ref, 'refs/tags/v')
       env:
         GH_TOKEN: ${{ github.token }}
       run: |
-        version=$(sed -n 's/^__version__ = "\(.*\)"$/\1/p' youtube_dl_gui/version.py)
-        if [ "$GITHUB_REF_NAME" != "v$version" ]; then
-          echo "::error::The tag is $GITHUB_REF_NAME, but the version is $version"
-          exit 1
+        cd dist
+        # shellcheck disable=SC2086
+        if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" > /dev/null; then
+          # It was published by hand. The checksums are the last ones
+          gh release upload "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --clobber $FILES
+          gh release upload "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --clobber SHA2-256SUMS
+        else
+          # It's a draft until all the files are uploaded
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --title "yt-dlg ${GITHUB_REF_NAME#v}" --notes "" $FILES SHA2-256SUMS
         fi
-        # It's a draft until all the files are uploaded
-        gh release create "$GITHUB_REF_NAME" --verify-tag --title "yt-dlg $version" --notes "" dist/yt-dlg.exe dist/yt-dlg dist/yt-dlg-x86_64.AppImage dist/SHA2-256SUMS
   publish_pypi:
     # The project of PyPI belongs to the original project
     if: github.repository == 'oleksis/youtube-dl-gui' && startsWith(github.ref, 'refs/tags/v')

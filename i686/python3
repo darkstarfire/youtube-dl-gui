@@ -1,0 +1,12 @@
+#!/bin/sh
+
+# Run the Python of the AppImage with its own glibc. --library-path is not inherited by
+# the other programs (FFmpeg, the browser...), LD_LIBRARY_PATH would be
+
+USR=$(dirname "$(dirname "$(readlink -f "$0")")")
+LIBRARIES=$USR/lib/i386-linux-gnu
+unset PYTHONHOME PYTHONPATH
+
+# Python looks for its modules from the path of --argv0
+exec "$LIBRARIES"/ld-linux.so.2 --inhibit-cache --library-path "$LIBRARIES" \
+	--argv0 "$USR"/bin/python3 "$USR"/lib/python3-i686 "$@"

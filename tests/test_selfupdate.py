@@ -16,7 +16,7 @@ sys.path.insert(0, str(PATH.parent))
 
 from tests.test_binaries import FakeResponse, TempDirTestCase
 
-from youtube_dl_gui import binaries, labels, relauncher, selfupdate
+from youtube_dl_gui import binaries, ffmpegmanager, labels, relauncher, selfupdate
 from youtube_dl_gui.events import (
     AppUpdateReady,
     Component,
@@ -174,15 +174,28 @@ class TestInstallType(SelfUpdateTestCase):
 
 class TestAssetName(unittest.TestCase):
     def test_asset_name(self):
-        for system, machine, expected in (
-            ("linux", "x86_64", "yt-dlg"),
-            ("win32", "AMD64", "yt-dlg.exe"),
-            ("linux", "aarch64", None),
-            ("darwin", "arm64", None),
+        size_32, size_64 = 2**31 - 1, 2**63 - 1
+
+        for system, machine, maxsize, expected in (
+            ("Linux", "x86_64", size_64, "yt-dlg"),
+            ("Windows", "AMD64", size_64, "yt-dlg.exe"),
+            ("Linux", "i686", size_32, "yt-dlg_x86"),
+            ("Windows", "x86", size_32, "yt-dlg_x86.exe"),
+            # Executables of 32 bits in a system of 64 bits
+            ("Linux", "x86_64", size_32, "yt-dlg_x86"),
+            ("Windows", "AMD64", size_32, "yt-dlg_x86.exe"),
+            ("Linux", "aarch64", size_64, None),
+            ("Darwin", "arm64", size_64, None),
         ):
-            with self.subTest(system=system, machine=machine), mock.patch.object(
-                sys, "platform", system
-            ), mock.patch.object(selfupdate.platform, "machine", return_value=machine):
+            with self.subTest(
+                system=system, machine=machine, maxsize=maxsize
+            ), mock.patch.object(
+                ffmpegmanager.platform, "system", return_value=system
+            ), mock.patch.object(
+                ffmpegmanager.platform, "machine", return_value=machine
+            ), mock.patch.object(
+                sys, "maxsize", maxsize
+            ):
                 self.assertEqual(selfupdate.get_asset_name(), expected)
 
 

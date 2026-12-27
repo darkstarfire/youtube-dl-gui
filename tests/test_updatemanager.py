@@ -158,6 +158,30 @@ class TestUpdateThread(TempDirTestCase):
         self.update()
         self.assertEqual((self.path / YOUTUBEDL_BIN).read_bytes(), self.NEW)
 
+    def test_windows_x86(self):
+        """yt-dlp.exe is only for 64 bits, but the file always has the same name."""
+        self.publish()
+        (url,) = [url for url in self.responses if url.endswith("latest")]
+        release = json.loads(self.responses[url])
+        x86 = {**release["assets"][0], "name": "yt-dlp_x86.exe"}
+        x86["browser_download_url"] = "https://site/x86"
+
+        for target, expected in (
+            (("windows", "x86"), "https://site/x86"),
+            (("windows", "x86_64"), "https://site/backend"),
+            (("linux", "x86"), "https://site/backend"),
+        ):
+            self.responses = {
+                url: json.dumps({"assets": [*release["assets"], x86]}).encode(),
+                expected: self.NEW,
+            }
+            self.backend.write_bytes(b"old")
+            with self.subTest(target=target), mock.patch.object(
+                updatemanager, "get_platform", return_value=target
+            ):
+                self.update()
+                self.assertEqual(self.backend.read_bytes(), self.NEW)
+
     def test_failed_update_keeps_the_current_backend(self):
         self.backend.write_bytes(b"old")
         self.mock_find.return_value = None

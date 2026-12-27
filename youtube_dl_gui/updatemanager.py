@@ -34,9 +34,12 @@ from .events import (
     UpdateSucceeded,
     ignore_event,
 )
-from .ffmpegmanager import find_ffmpeg, install_ffmpeg
+from .ffmpegmanager import find_ffmpeg, get_platform, install_ffmpeg
 from .jsruntime import find_js_runtime, install_deno
 from .utils import YOUTUBEDL_BIN, YTDLP_BIN, check_path, get_backend_path
+
+# yt-dlp.exe can't be opened in the Windows of 32 bits
+YTDLP_WINDOWS_X86 = "yt-dlp_x86.exe"
 
 if TYPE_CHECKING:
     from .optionsmanager import OptionsManager
@@ -143,9 +146,12 @@ class UpdateThread(Thread):
 
     def get_latest_asset(self) -> tuple[str, str]:
         """Get the URL and the SHA256 of the CLI Backend from the latest release"""
-        return get_release_asset(
-            json.loads(fetch(self.LATEST_YOUTUBE_DL_API)), self.cli_backend
-        )
+        name = self.cli_backend
+
+        if name == YTDLP_BIN and get_platform() == ("windows", "x86"):
+            name = YTDLP_WINDOWS_X86
+
+        return get_release_asset(json.loads(fetch(self.LATEST_YOUTUBE_DL_API)), name)
 
     def _update_backend(self) -> None:
         """Replace the CLI Backend only if the new one is valid."""

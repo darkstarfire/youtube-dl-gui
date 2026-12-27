@@ -3,14 +3,14 @@
 # Check that the AppImage opens its window in several distributions, on X11 and on
 # Wayland without XWayland. The containers don't have GTK, Python nor FUSE.
 #
-# Usage: ./test-appimage.sh yt-dlg-x86_64.AppImage
+# Usage: [IMAGES="debian:12..."] ./test-appimage.sh yt-dlg-x86_64.AppImage
 # It needs docker, Xvfb, xwininfo and weston
 
 set -eu
 
 APPIMAGE=$(readlink -f "$1")
 # Old and new ones, Alpine uses musl instead of glibc
-IMAGES="ubuntu:16.04 debian:12 fedora:latest alpine:latest"
+IMAGES=${IMAGES:-ubuntu:16.04 debian:12 fedora:latest alpine:latest}
 WAIT=25
 LOGS=$(mktemp -d)
 XDG_RUNTIME_DIR=$(mktemp -d)
@@ -22,7 +22,8 @@ chmod +x "$APPIMAGE"
 start() { # name image options...
 	container=$1 container_image=$2
 	shift 2
-	docker run --detach --name "$container" \
+	# shellcheck disable=SC2086
+	docker run --detach --name "$container" ${DOCKER_OPTIONS:-} \
 		--volume "$APPIMAGE":/yt-dlg.AppImage:ro \
 		--env APPIMAGE_EXTRACT_AND_RUN=1 \
 		"$@" "$container_image" /yt-dlg.AppImage >/dev/null
@@ -46,7 +47,7 @@ XVFBS=""
 number=90
 
 for image in $IMAGES; do
-	docker pull --quiet "$image"
+	docker image inspect "$image" >/dev/null 2>&1 || docker pull --quiet "$image"
 	# Every container has its own X server
 	number=$((number + 1))
 	Xvfb ":$number" -ac -screen 0 1280x800x24 >/dev/null 2>&1 &
@@ -63,7 +64,7 @@ number=90
 
 for image in $IMAGES; do
 	number=$((number + 1))
-	name=$(echo "$image" | tr ':' '-')
+	name=$(echo "$image" | tr ':/' '--')
 	start "x11-$name" "$image" \
 		--volume /tmp/.X11-unix:/tmp/.X11-unix --env DISPLAY=":$number"
 	start "wayland-$name" "$image" \
@@ -76,7 +77,7 @@ number=90
 
 for image in $IMAGES; do
 	number=$((number + 1))
-	name=$(echo "$image" | tr ':' '-')
+	name=$(echo "$image" | tr ':/' '--')
 	if ! DISPLAY=":$number" xwininfo -root -tree | grep '"yt-dlg'; then
 		echo "::error::$name: there is not a window on X11"
 		FAILED=1

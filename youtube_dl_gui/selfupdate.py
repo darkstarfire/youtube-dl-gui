@@ -20,7 +20,6 @@ from __future__ import annotations
 import contextlib
 import ctypes
 import os
-import platform
 import re
 import subprocess
 import sys
@@ -47,6 +46,7 @@ from .events import (
     UpdateFailed,
     UpdateStarted,
 )
+from .ffmpegmanager import get_platform
 from .info import __appname__, __githubrepo__, __githuburl__
 from .models import StagedUpdate
 from .updatemanager import get_message, report_progress
@@ -58,7 +58,9 @@ VERSION_RE = re.compile(r"v?([0-9]+)\.([0-9]+)\.([0-9]+)")
 # Files of the releases, see .github/workflows/release.yml
 ASSETS = {
     ("linux", "x86_64"): "yt-dlg",
-    ("win32", "amd64"): "yt-dlg.exe",
+    ("linux", "x86"): "yt-dlg_x86",
+    ("windows", "x86_64"): "yt-dlg.exe",
+    ("windows", "x86"): "yt-dlg_x86.exe",
 }
 
 # Directories of the package managers. /usr/local belongs to the administrator
@@ -142,8 +144,15 @@ def get_install_type(
 
 
 def get_asset_name() -> str | None:
-    """Return the file of the releases for this computer, if there is one."""
-    return ASSETS.get((sys.platform, platform.machine().lower()))
+    """Return the file of the releases like this executable, if there is one."""
+    system, architecture = get_platform()
+
+    # The architecture is the one of the system, and it can also open the executables of
+    # 32 bits. They are only replaced with other ones of 32 bits
+    if architecture == "x86_64" and sys.maxsize <= 2**32:
+        architecture = "x86"
+
+    return ASSETS.get((system, architecture))
 
 
 def can_install(release: dict[str, Any], options: dict[str, Any]) -> bool:

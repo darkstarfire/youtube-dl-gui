@@ -1,0 +1,39 @@
+#!/bin/sh
+
+# Open yt-dlg with the libraries of the AppImage
+
+set -e
+
+APPDIR=$(dirname "$(readlink -f "$0")")
+# yt-dlp is a Python script, the system may not have Python or it can be too old
+PATH=$APPDIR/usr/bin:$PATH
+export APPDIR PATH
+
+# The system may not have these files, only use the ones of the AppImage in that case
+if [ -z "${FONTCONFIG_FILE:-}" ] && [ ! -e /etc/fonts/fonts.conf ]; then
+	export FONTCONFIG_FILE="$APPDIR"/etc/fonts/fonts.conf
+fi
+
+# GTK is closed on Wayland without them
+if [ -z "${XKB_CONFIG_ROOT:-}" ] && [ ! -e /usr/share/X11/xkb ]; then
+	export XKB_CONFIG_ROOT="$APPDIR"/usr/share/X11/xkb
+fi
+
+# The dead keys
+if [ -z "${XLOCALEDIR:-}" ] && [ ! -e /usr/share/X11/locale ]; then
+	export XLOCALEDIR="$APPDIR"/usr/share/X11/locale
+fi
+
+if [ -z "${SSL_CERT_FILE:-}" ]; then
+	for SSL_CERT_FILE in \
+		/etc/ssl/certs/ca-certificates.crt \
+		/etc/pki/tls/certs/ca-bundle.crt \
+		/etc/ssl/ca-bundle.pem \
+		/etc/ssl/cert.pem \
+		"$APPDIR"/etc/ssl/certs/ca-certificates.crt; do
+		[ ! -r "$SSL_CERT_FILE" ] || break
+	done
+	export SSL_CERT_FILE
+fi
+
+exec "$APPDIR"/usr/bin/python3 -s "$APPDIR"/launcher.py "$@"
